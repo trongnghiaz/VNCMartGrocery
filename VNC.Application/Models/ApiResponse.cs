@@ -5,7 +5,7 @@ namespace VNC.Application.Models
     {
         public bool IsSuccess { get; set; }
         public T Data { get; set; }
-        public string ErrorMessage { get; set; }
+        public string? ErrorMessage { get; set; }
         public int StatusCode { get; set; }
 
         public static ApiResponse<T> Success(T data, int statusCode = 200)
