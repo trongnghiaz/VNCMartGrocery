@@ -17,12 +17,13 @@ namespace VNC.Application.Services
         public Task<List<CategoryProductDto>> GetCategoryProductsAsync()
         {
             var categoryProducts = _context.Categories
+                .Where(c => c.IsVisible).OrderBy(c => c.DisplayOrder)
                 .Select(c => new CategoryProductDto
                 {
                     CategoryId = c.CategoryId,
                     CategoryName = c.CategoryName,
                     ProductCount = c.Products.Count(),
-                    Products = c.Products.Select(p => new ProductDto
+                    Products = c.Products.Take(6).Select(p => new ProductDto
                     {
                         ProductId = p.ProductId,
                         ProductName = p.ProductName,
