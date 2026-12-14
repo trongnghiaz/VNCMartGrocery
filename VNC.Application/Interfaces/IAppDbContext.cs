@@ -21,6 +21,8 @@ namespace VNC.Application.Interfaces
         DbSet<OrderItem> OrderItems { get; set; }
         DbSet<OrderSequence> OrderSequences { get; set; }
         DbSet<OTPEntry> OTPEntries { get; set; }
+        DbSet<AdminNotification> AdminNotifications { get; set; }
+        DbSet<SupportTicket> SupportTickets { get; set; }
         DatabaseFacade Database { get; } // Giúp tầng Application gọi được .Database.BeginTransactionAsync()
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }

@@ -25,6 +25,21 @@ namespace VNC.Api.Controllers.Admin
             return Ok(ApiResponse<PagedResult<AdminOrderDto>>.Success(result));
         }
 
+        [HttpGet("summary")]
+        public async Task<IActionResult> GetOrderSummary()
+        {
+            var result = await _adminOrderService.GetOrderSummaryAsync();
+            return Ok(ApiResponse<AdminOrderSummaryDto>.Success(result));
+        }
+
+        [HttpGet("export")]
+        public async Task<IActionResult> ExportOrders([FromQuery] GetAdminOrdersRequest request)
+        {
+            var csvBytes = await _adminOrderService.ExportOrdersCsvAsync(request);
+            var fileName = $"orders-{DateTime.Now:yyyyMMddHHmmss}.csv";
+            return File(csvBytes, "text/csv; charset=utf-8", fileName);
+        }
+
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {

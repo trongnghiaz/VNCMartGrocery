@@ -26,6 +26,8 @@ namespace VNC.Infrastructure.Persistences
         public DbSet<OrderItem> OrderItems { get; set; } = null!;
         public DbSet<OrderSequence> OrderSequences { get; set; } = null!;
         public DbSet<OTPEntry> OTPEntries { get; set; } = null!;
+        public DbSet<AdminNotification> AdminNotifications { get; set; } = null!;
+        public DbSet<SupportTicket> SupportTickets { get; set; } = null!;
         public DatabaseFacade Database => base.Database; // Triển khai Database từ IAppDbContext
         
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

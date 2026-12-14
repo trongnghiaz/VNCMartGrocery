@@ -32,6 +32,14 @@ namespace VNC.Api.Controllers.Admin
             return Ok(ApiResponse<List<RevenueChartDto>>.Success(result));
         }
 
+        [HttpGet("revenue/export")]
+        public async Task<IActionResult> ExportRevenueReport([FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate)
+        {
+            var csvBytes = await _dashboardService.ExportRevenueReportCsvAsync(fromDate, toDate);
+            var fileName = $"revenue-report-{DateTime.Now:yyyyMMddHHmmss}.csv";
+            return File(csvBytes, "text/csv; charset=utf-8", fileName);
+        }
+
         [HttpGet("top-products")]
         public async Task<IActionResult> GetTopProducts([FromQuery] int top = 5)
         {
@@ -44,6 +52,13 @@ namespace VNC.Api.Controllers.Admin
         {
             var result = await _dashboardService.GetRecentOrdersAsync(take);
             return Ok(ApiResponse<List<RecentOrderDto>>.Success(result));
+        }
+
+        [HttpGet("recent-orders/paged")]
+        public async Task<IActionResult> GetRecentOrdersPaged([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10)
+        {
+            var result = await _dashboardService.GetRecentOrdersPagedAsync(pageNumber, pageSize);
+            return Ok(ApiResponse<PagedResult<RecentOrderDto>>.Success(result));
         }
     }
 }

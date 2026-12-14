@@ -11,11 +11,16 @@ namespace VNC.Api.Controllers.Admin
     [Authorize(Roles = "Admin")]
     public class AdminProductController : ControllerBase
     {
-        private readonly IProductService _productService;
+        private static readonly string[] AllowedImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
+        private const long MaxImageSizeBytes = 5 * 1024 * 1024;
 
-        public AdminProductController(IProductService productService)
+        private readonly IProductService _productService;
+        private readonly IWebHostEnvironment _environment;
+
+        public AdminProductController(IProductService productService, IWebHostEnvironment environment)
         {
             _productService = productService;
+            _environment = environment;
         }
 
         [HttpGet]
@@ -43,6 +48,60 @@ namespace VNC.Api.Controllers.Admin
         {
             var result = await _productService.CreateProductAsync(request);
             return CreatedAtAction(nameof(GetById), new { id = result.ProductId }, ApiResponse<ProductDetailDto>.Success(result, 201));
+        }
+
+        [HttpPost("upload-image")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> UploadImage(IFormFile? file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(ApiResponse<UploadProductImageDto>.Failure("Vui lòng chọn tệp ảnh hợp lệ."));
+            }
+
+            if (file.Length > MaxImageSizeBytes)
+            {
+                return BadRequest(ApiResponse<UploadProductImageDto>.Failure("Kích thước ảnh không được vượt quá 5MB."));
+            }
+
+            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (string.IsNullOrEmpty(extension) || !AllowedImageExtensions.Contains(extension))
+            {
+                return BadRequest(ApiResponse<UploadProductImageDto>.Failure("Định dạng ảnh không được hỗ trợ. Chỉ chấp nhận: .jpg, .jpeg, .png, .webp, .gif."));
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.ContentType) && !file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(ApiResponse<UploadProductImageDto>.Failure("Tệp tải lên không phải là hình ảnh."));
+            }
+
+            var webRootPath = _environment.WebRootPath;
+            if (string.IsNullOrWhiteSpace(webRootPath))
+            {
+                webRootPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+            }
+
+            var uploadFolder = Path.Combine(webRootPath, "uploads", "products");
+            Directory.CreateDirectory(uploadFolder);
+
+            var fileName = $"{Guid.NewGuid():N}{extension}";
+            var filePath = Path.Combine(uploadFolder, fileName);
+
+            await using (var stream = new FileStream(filePath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            var relativeUrl = $"/uploads/products/{fileName}";
+            var fullUrl = $"{Request.Scheme}://{Request.Host}{relativeUrl}";
+
+            return Ok(ApiResponse<UploadProductImageDto>.Success(new UploadProductImageDto
+            {
+                Url = fullUrl,
+                RelativeUrl = relativeUrl,
+                FileName = fileName,
+                Size = file.Length
+            }));
         }
 
         [HttpPut("{id}")]

@@ -1,0 +1,897 @@
+DANH SÁCH API QUẢN LÝ ADMIN - VNC.Api\Controllers
+==================================================
+
+Tất cả các API trong VNC.Api\Controllers\Admin\ đều yêu cầu xác thực JWT Bearer với quyền:
+[Authorize(Roles = "Admin")]
+
+QUY ƯỚC RESPONSE CHUNG
+----------------------
+1. Response chuẩn từ Controller (ApiResponse<T> - camelCase JSON):
+   - Thành công:
+     {
+       "isSuccess": true,
+       "data": <T>,
+       "errorMessage": null,
+       "statusCode": 200 // hoặc 201 với các API tạo mới (CreatedAtAction)
+     }
+   - Thất bại từ Controller (401 Unauthorized / 404 Not Found):
+     Lưu ý: Controller gọi ApiResponse<T>.Failure("...") không truyền statusCode, nên trường
+     "statusCode" trong JSON body mặc định là 400, dù HTTP Status Code thực tế là 401 hoặc 404.
+     {
+       "isSuccess": false,
+       "data": null, // hoặc false nếu T là bool
+       "errorMessage": "<thông báo lỗi>",
+       "statusCode": 400
+     }
+
+2. Response lỗi xác thực / phân quyền (cho tất cả endpoint dưới /api/admin/*):
+   - 401 Unauthorized: Thiếu hoặc sai/hết hạn JWT Bearer Token (body rỗng).
+   - 403 Forbidden: Token hợp lệ nhưng Role không phải "Admin" (body rỗng).
+
+3. Response lỗi Validation tự động của [ApiController] (400 Bad Request):
+   - Xảy ra khi thiếu trường [Required], vượt [StringLength], ngoài [Range], hoặc sai kiểu dữ liệu
+     ở route/query/body. Trả về chuẩn ValidationProblemDetails (status: 400, errors: { ... }).
+
+4. Response từ ExceptionHandlingMiddleware (khi Service/Controller ném Exception):
+   - HTTP 403 Forbidden: UnauthorizedAccessException
+   - HTTP 400 Bad Request: ArgumentException, InvalidOperationException, hoặc message chứa
+     "không tồn tại" / "không đủ tồn kho"
+   - HTTP 500 Internal Server Error: Các lỗi hệ thống khác (lỗi DB, NullReference...)
+   - JSON body (lưu ý dùng "success" và "message", khác với ApiResponse):
+     {
+       "success": false,
+       "statusCode": 400, // hoặc 403 / 500
+       "message": "<exception.Message>",
+       "detail": "Lỗi xử lý nghiệp vụ hệ thống." // hoặc "Vui lòng liên hệ Admin hệ thống để biết thêm chi tiết." nếu 500
+     }
+
+--------------------------------------------------
+0. ĐĂNG NHẬP ADMIN / STAFF (VNC.Api\Controllers\AuthController.cs)
+--------------------------------------------------
+[POST] /api/auth/staff/login
+- Request Body (JSON - LoginRequest):
+  {
+    "account": "string (bắt buộc - Email của Staff/Admin)",
+    "password": "string (bắt buộc)"
+  }
+- Responses:
+  * 200 OK (Đăng nhập thành công - Staff tồn tại, IsActive = true, đúng mật khẩu và có Role):
+    {
+      "isSuccess": true,
+      "data": {
+        "id": 1,
+        "account": "admin@vncmart.vn",
+        "fullName": "string",
+        "role": "Admin", // Tên Role của Staff
+        "isStaff": true,
+        "token": "string (JWT Bearer Token)"
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 401 Unauthorized (Sai email, sai mật khẩu, hoặc tài khoản đang bị khóa IsActive = false):
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Email hoặc mật khẩu không chính xác.",
+      "statusCode": 400
+    }
+  * 403 Forbidden (Staff chưa được gán Role - UnauthorizedAccessException qua ExceptionHandlingMiddleware):
+    {
+      "success": false,
+      "statusCode": 403,
+      "message": "Tài khoản nhân viên của bạn hiện chưa được cấp quyền truy cập hệ thống. Vui lòng liên hệ Admin.",
+      "detail": "Lỗi xử lý nghiệp vụ hệ thống."
+    }
+  * 400 Bad Request:
+    - Thiếu "account" hoặc "password": ValidationProblemDetails ("Tài khoản đăng nhập không được để trống." / "Mật khẩu không được để trống.").
+    - Hệ thống chưa cấu hình JwtSettings:SecretKey: ExceptionHandlingMiddleware (400, message: "Chưa cấu hình SecretKey cho hệ thống.").
+
+--------------------------------------------------
+1. DASHBOARD (VNC.Api\Controllers\Admin\AdminDashboardController.cs)
+Base route: /api/admin/dashboard
+--------------------------------------------------
+1.1. [GET] /api/admin/dashboard/summary
+- Query Params:
+  * lowStockThreshold (int, tùy chọn, mặc định = 10)
+- Responses:
+  * 200 OK (totalRevenue không tính đơn Cancelled):
+    {
+      "isSuccess": true,
+      "data": {
+        "totalRevenue": 0,       // decimal
+        "totalOrders": 0,        // int
+        "todayOrders": 0,        // int
+        "pendingOrders": 0,      // int
+        "totalCustomers": 0,     // int
+        "totalProducts": 0,      // int
+        "lowStockProducts": 0    // int (StockQuantity <= lowStockThreshold)
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request: lowStockThreshold không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+1.2. [GET] /api/admin/dashboard/revenue
+- Query Params:
+  * fromDate (DateTime?, tùy chọn - mặc định 30 ngày trước)
+  * toDate (DateTime?, tùy chọn - mặc định hôm nay)
+- Responses:
+  * 200 OK (Nhóm theo ngày tăng dần, không tính đơn Cancelled; trả [] nếu không có đơn):
+    {
+      "isSuccess": true,
+      "data": [
+        {
+          "date": "2026-12-01T00:00:00",
+          "revenue": 0,          // decimal
+          "orderCount": 0        // int
+        }
+      ],
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request: fromDate / toDate sai định dạng DateTime (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+1.3. [GET] /api/admin/dashboard/top-products
+- Query Params:
+  * top (int, tùy chọn, mặc định = 5, tự động clamp trong khoảng 1..50)
+- Responses:
+  * 200 OK (Không tính đơn Cancelled, sắp xếp totalQuantitySold giảm dần; trả [] nếu không có dữ liệu. Lưu ý: thumbnailUrl hiện luôn null trong query):
+    {
+      "isSuccess": true,
+      "data": [
+        {
+          "productId": 1,
+          "productName": "string",
+          "thumbnailUrl": null,
+          "totalQuantitySold": 0,
+          "totalRevenue": 0
+        }
+      ],
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request: top không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+1.4. [GET] /api/admin/dashboard/recent-orders
+- Query Params:
+  * take (int, tùy chọn, mặc định = 10, tự động clamp trong khoảng 1..50)
+- Responses:
+  * 200 OK (Sắp xếp orderDate giảm dần; trả [] nếu chưa có đơn):
+    {
+      "isSuccess": true,
+      "data": [
+        {
+          "orderId": 1,
+          "orderCode": "string",
+          "customerId": 1,
+          "customerName": "string?",
+          "orderDate": "2026-12-01T10:30:00",
+          "orderStatus": "Chờ xác nhận",
+          "paymentStatus": "Chưa thanh toán",
+          "totalPayAmount": 0
+        }
+      ],
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request: take không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+--------------------------------------------------
+2. QUẢN LÝ DANH MỤC (VNC.Api\Controllers\Admin\AdminCategoryController.cs)
+Base route: /api/admin/categories
+--------------------------------------------------
+2.1. [GET] /api/admin/categories
+- Params / Body: Không có
+- Responses:
+  * 200 OK (Sắp xếp theo displayOrder tăng dần; trả [] nếu rỗng):
+    {
+      "isSuccess": true,
+      "data": [
+        {
+          "categoryId": 1,
+          "categoryName": "string",
+          "slug": "string",
+          "displayOrder": 0,
+          "isVisible": true,
+          "description": "string?"
+        }
+      ],
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+2.2. [GET] /api/admin/categories/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": {
+        "categoryId": 1,
+        "categoryName": "string",
+        "slug": "string",
+        "displayOrder": 0,
+        "isVisible": true,
+        "description": "string?"
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Không tìm thấy danh mục.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+2.3. [POST] /api/admin/categories
+- Request Body (JSON - CreateCategoryRequest):
+  {
+    "categoryName": "string (bắt buộc, max 100 ký tự)",
+    "slug": "string (bắt buộc, max 150 ký tự)",
+    "displayOrder": 0,         // int, mặc định 0
+    "isVisible": true,         // bool, mặc định true
+    "description": "string?"   // tùy chọn
+  }
+- Responses:
+  * 201 Created (Kèm header Location trỏ tới GET /api/admin/categories/{id}):
+    {
+      "isSuccess": true,
+      "data": {
+        "categoryId": 1,
+        "categoryName": "string",
+        "slug": "string",
+        "displayOrder": 0,
+        "isVisible": true,
+        "description": "string?"
+      },
+      "errorMessage": null,
+      "statusCode": 201
+    }
+  * 400 Bad Request: Thiếu categoryName/slug hoặc vượt độ dài (ValidationProblemDetails).
+  * 500 Internal Server Error: Lỗi DB (vd: trùng ràng buộc unique nếu có) qua ExceptionHandlingMiddleware.
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+2.4. [PUT] /api/admin/categories/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body (JSON - CreateCategoryRequest):
+  {
+    "categoryName": "string (bắt buộc, max 100 ký tự)",
+    "slug": "string (bắt buộc, max 150 ký tự)",
+    "displayOrder": 0,         // int, mặc định 0
+    "isVisible": true,         // bool, mặc định true
+    "description": "string?"   // tùy chọn
+  }
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy danh mục để cập nhật.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id hoặc body không hợp lệ (ValidationProblemDetails).
+  * 500 Internal Server Error: Lỗi DB qua ExceptionHandlingMiddleware.
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+2.5. [DELETE] /api/admin/categories/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses (Xóa mềm: cập nhật IsVisible = false):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy danh mục để xóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+--------------------------------------------------
+3. QUẢN LÝ SẢN PHẨM (VNC.Api\Controllers\Admin\AdminProductController.cs)
+Base route: /api/admin/products
+--------------------------------------------------
+3.1. [GET] /api/admin/products
+- Query Params (GetProductsRequest):
+  * searchTerm (string?, tùy chọn)
+  * pageNumber (int, >= 1, mặc định = 1)
+  * pageSize (int, 1..100, mặc định = 10)
+- Responses:
+  * 200 OK (Lấy tất cả sản phẩm kể cả IsVisible = false, sắp xếp CreatedAt giảm dần):
+    {
+      "isSuccess": true,
+      "data": {
+        "items": [
+          {
+            "productId": 1,
+            "productCode": "string",
+            "productName": "string",
+            "slug": "string",
+            "price": 0,
+            "originalPrice": null, // decimal?
+            "thumbnailUrl": "string?",
+            "stockQuantity": 0,
+            "ratingAverage": 0,
+            "isAvailable": true,   // tự tính: stockQuantity > 0
+            "categoryName": "string"
+          }
+        ],
+        "totalCount": 0,
+        "pageNumber": 1,
+        "pageSize": 10,
+        "totalPages": 0
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request:
+    - pageNumber < 1 hoặc pageSize ngoài 1..100 (ValidationProblemDetails).
+    - Lưu ý bug hiện có ở ProductService.GetAdminProductsAsync: hàm gọi PagedResult<ProductDto>.CreateAsync(items.AsQueryable(), ...) trên danh sách đã ToListAsync() trước đó, có thể ném InvalidOperationException khi gọi CountAsync() -> ExceptionHandlingMiddleware trả HTTP 400 ({ "success": false, "statusCode": 400, ... }).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+3.2. [GET] /api/admin/products/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses:
+  * 200 OK (Không lọc IsVisible):
+    {
+      "isSuccess": true,
+      "data": {
+        "productId": 1,
+        "productCode": "string",
+        "productName": "string",
+        "slug": "string",
+        "price": 0,
+        "originalPrice": null,
+        "thumbnailUrl": "string?",
+        "stockQuantity": 0,
+        "ratingAverage": 0,
+        "isAvailable": true,
+        "categoryName": "string",
+        "description": "string?"
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Không tìm thấy sản phẩm.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+3.3. [POST] /api/admin/products
+- Request Body (JSON - CreateProductRequest):
+  {
+    "productCode": "string (bắt buộc, max 50 ký tự)",
+    "productName": "string (bắt buộc, max 200 ký tự)",
+    "slug": "string (bắt buộc, max 250 ký tự)",
+    "categoryId": 0,           // int, bắt buộc
+    "price": 0,                // decimal, >= 0
+    "originalPrice": null,     // decimal?, >= 0, tùy chọn
+    "description": "string?",  // tùy chọn
+    "thumbnailUrl": "string?", // max 500 ký tự, tùy chọn
+    "stockQuantity": 0         // int, >= 0, mặc định 0
+  }
+- Responses:
+  * 201 Created (Kèm header Location trỏ tới GET /api/admin/products/{id}):
+    {
+      "isSuccess": true,
+      "data": {
+        "productId": 1,
+        "productCode": "string",
+        "productName": "string",
+        "slug": "string",
+        "price": 0,
+        "originalPrice": null,
+        "thumbnailUrl": "string?",
+        "stockQuantity": 0,
+        "ratingAverage": 0,
+        "isAvailable": true,
+        "categoryName": "string",
+        "description": "string?"
+      },
+      "errorMessage": null,
+      "statusCode": 201
+    }
+  * 400 Bad Request: Thiếu trường bắt buộc, vượt StringLength, hoặc price/originalPrice/stockQuantity < 0 (ValidationProblemDetails).
+  * 500 Internal Server Error: categoryId không tồn tại (lỗi khóa ngoại DB) hoặc trùng ràng buộc unique -> ExceptionHandlingMiddleware.
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+3.4. [PUT] /api/admin/products/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body (JSON - UpdateProductRequest, kế thừa CreateProductRequest):
+  {
+    "productCode": "string (bắt buộc, max 50 ký tự)",
+    "productName": "string (bắt buộc, max 200 ký tự)",
+    "slug": "string (bắt buộc, max 250 ký tự)",
+    "categoryId": 0,           // int, bắt buộc
+    "price": 0,                // decimal, >= 0
+    "originalPrice": null,     // decimal?, >= 0, tùy chọn
+    "description": "string?",  // tùy chọn
+    "thumbnailUrl": "string?", // max 500 ký tự, tùy chọn
+    "stockQuantity": 0,        // int, >= 0, mặc định 0
+    "isVisible": true          // bool, mặc định true
+  }
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy sản phẩm để cập nhật.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id hoặc body không hợp lệ (ValidationProblemDetails).
+  * 500 Internal Server Error: categoryId không tồn tại (lỗi khóa ngoại DB) -> ExceptionHandlingMiddleware.
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+3.5. [DELETE] /api/admin/products/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses (Xóa mềm: cập nhật IsVisible = false):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy sản phẩm để xóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+--------------------------------------------------
+4. QUẢN LÝ ĐƠN HÀNG (VNC.Api\Controllers\Admin\AdminOrderController.cs)
+Base route: /api/admin/orders
+--------------------------------------------------
+4.1. [GET] /api/admin/orders
+- Query Params (GetAdminOrdersRequest):
+  * searchTerm (string?, tùy chọn)
+  * orderStatusValue (short?, tùy chọn)
+  * paymentStatusValue (short?, tùy chọn)
+  * fromDate (DateTime?, tùy chọn)
+  * toDate (DateTime?, tùy chọn)
+  * pageNumber (int, mặc định = 1, service clamp >= 1)
+  * pageSize (int, mặc định = 10, service clamp 1..100)
+- Responses:
+  * 200 OK (Sắp xếp orderDate giảm dần):
+    {
+      "isSuccess": true,
+      "data": {
+        "items": [
+          {
+            "orderId": 1,
+            "orderCode": "string",
+            "customerId": 1,
+            "customerName": "string?",
+            "orderDate": "2026-12-01T10:30:00",
+            "orderStatus": "Chờ xác nhận",
+            "paymentMethod": "COD",
+            "paymentStatus": "Chưa thanh toán",
+            "totalOriginalAmount": 0,
+            "discountAmount": 0,
+            "shippingFee": 0,
+            "totalPayAmount": 0
+          }
+        ],
+        "totalCount": 0,
+        "pageNumber": 1,
+        "pageSize": 10,
+        "totalPages": 0
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request:
+    - orderStatusValue ngoài 1..5 hoặc paymentStatusValue ngoài 1..2 (ArgumentException qua ExceptionHandlingMiddleware):
+      {
+        "success": false,
+        "statusCode": 400,
+        "message": "Possible values for OrderStatusEnum: ..." // hoặc PaymentStatusEnum
+        "detail": "Lỗi xử lý nghiệp vụ hệ thống."
+      }
+    - Sai kiểu dữ liệu query params (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+4.2. [GET] /api/admin/orders/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": {
+        "orderId": 1,
+        "orderCode": "string",
+        "customerId": 1,
+        "customerName": "string?",
+        "orderDate": "2026-12-01T10:30:00",
+        "orderStatus": "Chờ xác nhận",
+        "paymentMethod": "COD",
+        "paymentStatus": "Chưa thanh toán",
+        "totalOriginalAmount": 0,
+        "discountAmount": 0,
+        "shippingFee": 0,
+        "totalPayAmount": 0,
+        "receiverName": "string",
+        "receiverPhone": "string",
+        "shippingAddress": "string",
+        "note": "string?",
+        "items": [
+          {
+            "orderItemId": 1,
+            "productId": 1,
+            "productName": "string",
+            "price": 0,
+            "quantity": 1,
+            "amount": 0
+          }
+        ]
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Không tìm thấy đơn hàng.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+4.3. [PUT] /api/admin/orders/{id}/status
+- Route Params:
+  * id (int, bắt buộc)
+- Query Params:
+  * statusValue (short, bắt buộc)
+- Request Body: Không có
+- Responses:
+  * 200 OK (Cập nhật thành công; nếu chuyển sang 5 = Cancelled sẽ tự động hoàn tồn kho nếu chưa hoàn):
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy đơn hàng để cập nhật trạng thái.",
+      "statusCode": 400
+    }
+  * 400 Bad Request (ExceptionHandlingMiddleware - các case nghiệp vụ):
+    {
+      "success": false,
+      "statusCode": 400,
+      "message": "<xem các case bên dưới>",
+      "detail": "Lỗi xử lý nghiệp vụ hệ thống."
+    }
+    Các message có thể gặp:
+    - statusValue không hợp lệ (ngoài 1..5):
+      "Possible values for OrderStatusEnum: Chờ xác nhận,Đang xử lý,Đã giao hàng,Đã nhận hàng,Đã hủy"
+    - Đơn hiện tại đã ở trạng thái 4 (Đã nhận hàng) và statusValue != 4:
+      "Đơn hàng đã giao thành công, không thể thay đổi trạng thái."
+    - Đơn hiện tại đã ở trạng thái 5 (Đã hủy) và statusValue != 5:
+      "Đơn hàng đã hủy, không thể thay đổi trạng thái."
+    - Chuyển sai luồng hợp lệ (1 -> 2|5, 2 -> 3|5, 3 -> 4):
+      "Không thể chuyển trạng thái đơn hàng từ '{currentStatus}' sang '{newStatus}'."
+    - Xung đột đồng thời khi hoàn tồn kho (DbUpdateConcurrencyException):
+      "Tồn kho vừa thay đổi, vui lòng thử lại."
+    - Ngoài ra, nếu id hoặc statusValue sai kiểu / thiếu -> ValidationProblemDetails (400).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+4.4. [PUT] /api/admin/orders/{id}/payment-status
+- Route Params:
+  * id (int, bắt buộc)
+- Query Params:
+  * paymentStatusValue (short, bắt buộc)
+- Request Body: Không có
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy đơn hàng để cập nhật trạng thái thanh toán.",
+      "statusCode": 400
+    }
+  * 400 Bad Request:
+    - paymentStatusValue ngoài 1..2 (ArgumentException qua ExceptionHandlingMiddleware):
+      {
+        "success": false,
+        "statusCode": 400,
+        "message": "Possible values for PaymentStatusEnum: Chưa thanh toán,Đã thanh toán",
+        "detail": "Lỗi xử lý nghiệp vụ hệ thống."
+      }
+    - id hoặc paymentStatusValue sai kiểu / thiếu (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+* Giá trị hợp lệ của OrderStatusEnum (statusValue / orderStatusValue):
+  1 = Chờ xác nhận (Pending)
+  2 = Đang xử lý (Processing)
+  3 = Đã giao hàng (Shipped)
+  4 = Đã nhận hàng (Delivered)
+  5 = Đã hủy (Cancelled)
+
+* Giá trị hợp lệ của PaymentStatusEnum (paymentStatusValue):
+  1 = Chưa thanh toán (Unpaid)
+  2 = Đã thanh toán (Paid)
+
+--------------------------------------------------
+5. QUẢN LÝ KHÁCH HÀNG (VNC.Api\Controllers\Admin\AdminCustomerController.cs)
+Base route: /api/admin/customers
+--------------------------------------------------
+5.1. [GET] /api/admin/customers
+- Query Params (GetAdminCustomersRequest):
+  * searchTerm (string?, tùy chọn)
+  * isActive (bool?, tùy chọn)
+  * pageNumber (int, mặc định = 1, service clamp >= 1)
+  * pageSize (int, mặc định = 10, service clamp 1..100)
+- Responses:
+  * 200 OK (Sắp xếp createdAt giảm dần; totalSpent không tính đơn Cancelled):
+    {
+      "isSuccess": true,
+      "data": {
+        "items": [
+          {
+            "customerId": 1,
+            "phoneNumber": "string",
+            "fullName": "string?",
+            "email": "string?",
+            "isActive": true,
+            "createdAt": "2026-11-01T08:00:00",
+            "totalOrders": 0,
+            "totalSpent": 0
+          }
+        ],
+        "totalCount": 0,
+        "pageNumber": 1,
+        "pageSize": 10,
+        "totalPages": 0
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 400 Bad Request: Sai kiểu query params (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+5.2. [GET] /api/admin/customers/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": {
+        "customerId": 1,
+        "phoneNumber": "string",
+        "fullName": "string?",
+        "email": "string?",
+        "isActive": true,
+        "createdAt": "2026-11-01T08:00:00",
+        "totalOrders": 0,
+        "totalSpent": 0,
+        "gender": "string?",
+        "dateOfBirth": null, // DateTime?
+        "zaloId": "string?",
+        "addresses": [
+          {
+            "customerAddressId": 1,
+            "receiverName": "string",
+            "receiverPhone": "string",
+            "fullAddress": "string",
+            "isDefault": true
+          }
+        ]
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Không tìm thấy khách hàng.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+5.3. [PUT] /api/admin/customers/{id}/lock
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body: Không có
+- Responses (Cập nhật IsActive = false):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy khách hàng để khóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+5.4. [PUT] /api/admin/customers/{id}/unlock
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body: Không có
+- Responses (Cập nhật IsActive = true):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy khách hàng để mở khóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+--------------------------------------------------
+6. QUẢN LÝ NHÂN VIÊN (VNC.Api\Controllers\Admin\AdminStaffController.cs)
+Base route: /api/admin/staffs
+--------------------------------------------------
+6.1. [GET] /api/admin/staffs
+- Params / Body: Không có
+- Responses:
+  * 200 OK (Sắp xếp createdAt giảm dần; trả [] nếu rỗng):
+    {
+      "isSuccess": true,
+      "data": [
+        {
+          "staffId": 1,
+          "fullName": "string",
+          "email": "string",
+          "isActive": true,
+          "createdAt": "2026-11-01T08:00:00",
+          "roleId": 1,
+          "roleName": "string"
+        }
+      ],
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+6.2. [GET] /api/admin/staffs/{id}
+- Route Params:
+  * id (int, bắt buộc)
+- Responses:
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": {
+        "staffId": 1,
+        "fullName": "string",
+        "email": "string",
+        "isActive": true,
+        "createdAt": "2026-11-01T08:00:00",
+        "roleId": 1,
+        "roleName": "string"
+      },
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": null,
+      "errorMessage": "Không tìm thấy nhân viên.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+6.3. [PUT] /api/admin/staffs/{id}/lock
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body: Không có
+- Responses (Cập nhật IsActive = false):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy nhân viên để khóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+6.4. [PUT] /api/admin/staffs/{id}/unlock
+- Route Params:
+  * id (int, bắt buộc)
+- Request Body: Không có
+- Responses (Cập nhật IsActive = true):
+  * 200 OK:
+    {
+      "isSuccess": true,
+      "data": true,
+      "errorMessage": null,
+      "statusCode": 200
+    }
+  * 404 Not Found:
+    {
+      "isSuccess": false,
+      "data": false,
+      "errorMessage": "Không tìm thấy nhân viên để mở khóa.",
+      "statusCode": 400
+    }
+  * 400 Bad Request: id không đúng kiểu int (ValidationProblemDetails).
+  * 401 / 403: Thiếu/sai token hoặc không có quyền Admin.
+
+--------------------------------------------------
+GHI CHÚ:
+- Trong CategoryController.cs và ProductController.cs có các action POST/PUT/DELETE cũ đã bị comment, không hoạt động.

@@ -11,6 +11,8 @@ namespace VNC.Application.Models.Admin
 
         public string? CustomerName { get; set; }
 
+        public string? CustomerEmail { get; set; }
+
         public DateTime OrderDate { get; set; }
 
         public string OrderStatus { get; set; } = null!;

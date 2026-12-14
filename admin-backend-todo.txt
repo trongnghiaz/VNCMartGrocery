@@ -1,0 +1,58 @@
+YÊU CẦU BỔ SUNG & SỬA LỖI BACKEND (TỪ QUÁ TRÌNH TÍCH HỢP FRONTEND ADMIN)
+=============================================================================
+
+1. ĐĂNG NHẬP ADMIN ([POST] /api/auth/staff/login)
+--------------------------------------------------
+- Thiếu "avatarUrl" (string?) trong AuthResultDto:
+  * Response hiện chỉ có: id, account, fullName, role, isStaff, token.
+  * Frontend hiện dùng chữ cái đầu của fullName làm avatar fallback trên header (AdminLayout.vue).
+
+2. DASHBOARD (/api/admin/dashboard/*)
+--------------------------------------------------
+- [GET] /api/admin/dashboard/summary (DashboardSummaryDto):
+  * Thiếu chỉ số tăng trưởng so với kỳ trước (VD: revenueGrowthPercent, ordersGrowthPercent) để hiển thị badge phần trăm trên các thẻ KPI.
+  * Frontend hiện đang hardcode "+12%" (Doanh thu) và "+5%" (Đơn hàng) trong DashboardView.vue.
+- [GET] /api/admin/dashboard/top-products (TopProductDto):
+  * Trường "thumbnailUrl" hiện luôn trả về null từ query backend.
+  * Cần sửa query để trả về đúng ThumbnailUrl của sản phẩm; Frontend hiện hiển thị icon fallback khi null.
+- [GET] /api/admin/dashboard/recent-orders (RecentOrderDto):
+  * Không có "customerEmail" và không hỗ trợ phân trang (chỉ nhận "take" 1..50).
+- Tiện ích khác trên Dashboard:
+  * Chưa có API xuất báo cáo phía server (Frontend đang xuất CSV từ dữ liệu doanh thu hiện có trên client).
+  * Chưa có API thông báo (notifications) / hỗ trợ (support).
+
+3. QUẢN LÝ SẢN PHẨM (/api/admin/products/*)
+--------------------------------------------------
+- [BUG] [GET] /api/admin/products (ProductService.GetAdminProductsAsync):
+  * Hiện trạng: Gọi PagedResult<ProductDto>.CreateAsync(items.AsQueryable(), ...) sau khi đã ToListAsync() trước đó, có thể ném InvalidOperationException khi gọi CountAsync() và trả HTTP 400.
+  * Yêu cầu: Sửa lại để truyền IQueryable trước khi ToListAsync() hoặc phân trang trực tiếp trên List/IQueryable đúng chuẩn EF Core.
+- Thiếu "categoryId" (int) trong ProductDto và ProductDetailDto:
+  * Response hiện chỉ trả về "categoryName", trong khi [PUT] /api/admin/products/{id} bắt buộc truyền "categoryId".
+  * Frontend hiện phải tải danh sách danh mục (/api/admin/categories) để map ngược từ categoryName sang categoryId (fallback về danh mục đầu tiên nếu không khớp).
+- Thiếu "isVisible" (bool) trong ProductDto và ProductDetailDto:
+  * [GET] /api/admin/products trả về cả sản phẩm IsVisible = false và [PUT] /api/admin/products/{id} nhận "isVisible", nhưng response chỉ có "isAvailable" (stockQuantity > 0) chứ không có "isVisible".
+  * Frontend khi mở form chỉnh sửa sản phẩm đang hardcode mặc định isVisible = true.
+- Đề xuất bổ sung thêm:
+  * Query param lọc tùy chọn cho [GET] /api/admin/products: categoryId (int?), isVisible (bool?).
+  * API upload ảnh sản phẩm (trả về URL để gán vào thumbnailUrl).
+
+4. QUẢN LÝ ĐƠN HÀNG (/api/admin/orders/*)
+--------------------------------------------------
+- Thiếu "customerEmail" (string?) trong AdminOrderDto / AdminOrderDetailDto:
+  * Hiện chỉ có "customerId" và "customerName", nên bảng đơn hàng (Order.vue) đang hiển thị "ID: #<customerId>" thay cho email.
+- Thiếu số liệu thống kê phụ trên trang Quản lý đơn hàng:
+  * Các badge thay đổi theo ngày/kỳ trên 4 card tóm tắt (Order.vue) hiện chưa có API trả về nên đang hardcode ("+2 hôm nay", "Ưu tiên xử lý", "↑ 12%").
+  * Số lượng đơn "Đang xử lý" và "Đã hủy" hiện chưa có trong /api/admin/dashboard/summary nên Frontend phải gọi thêm 2 request GET /api/admin/orders?pageSize=1 theo từng trạng thái để lấy totalCount. Đề xuất bổ sung vào API summary hoặc tạo endpoint thống kê riêng cho đơn hàng.
+- Chưa có API xuất CSV/Excel đơn hàng toàn bộ theo bộ lọc phía server (Frontend đang xuất CSV cho trang hiện tại).
+
+5. QUẢN LÝ NHÂN VIÊN (/api/admin/staffs/*)
+--------------------------------------------------
+- Hiện mới hỗ trợ:
+  * [GET] /api/admin/staffs (không phân trang, không lọc)
+  * [GET] /api/admin/staffs/{id}
+  * [PUT] /api/admin/staffs/{id}/lock và /unlock
+- Các API còn thiếu (nếu nghiệp vụ yêu cầu):
+  * Phân trang & lọc cho [GET] /api/admin/staffs (searchTerm, isActive, roleId, pageNumber, pageSize).
+  * [POST] /api/admin/staffs: Tạo tài khoản nhân viên mới.
+  * [PUT] /api/admin/staffs/{id}: Cập nhật thông tin / thay đổi vai trò (roleId) nhân viên.
+  * [GET] /api/admin/roles: Lấy danh sách vai trò để chọn khi tạo/sửa nhân viên.

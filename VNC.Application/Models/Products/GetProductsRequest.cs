@@ -7,6 +7,10 @@ namespace VNC.Application.Models.Products
     {
         public string? SearchTerm { get; set; }
 
+        public int? CategoryId { get; set; }
+
+        public bool? IsVisible { get; set; }
+
         [Range(1, int.MaxValue)]
         public int PageNumber { get; set; } = 1;
 

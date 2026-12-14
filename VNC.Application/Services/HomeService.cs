@@ -28,7 +28,9 @@ namespace VNC.Application.Services
                         ProductId = p.ProductId,
                         ProductName = p.ProductName,
                         Price = p.Price,
-                        ThumbnailUrl = p.ThumbnailUrl
+                        ThumbnailUrl = p.ThumbnailUrl,
+                        IsVisible = p.IsVisible,
+                        CategoryId = p.CategoryId
                     }).ToList()
                 }).ToList();
             return Task.FromResult(categoryProducts);

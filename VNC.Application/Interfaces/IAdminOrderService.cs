@@ -7,6 +7,10 @@ namespace VNC.Application.Interfaces
     {
         Task<PagedResult<AdminOrderDto>> GetOrdersAsync(GetAdminOrdersRequest request);
 
+        Task<AdminOrderSummaryDto> GetOrderSummaryAsync();
+
+        Task<byte[]> ExportOrdersCsvAsync(GetAdminOrdersRequest request);
+
         Task<AdminOrderDetailDto?> GetOrderByIdAsync(int orderId);
 
         Task<bool> UpdateOrderStatusAsync(int orderId, short orderStatusValue);

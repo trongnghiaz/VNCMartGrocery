@@ -110,7 +110,8 @@ namespace VNC.Application.Services
                 Account = staff.Email,
                 FullName = staff.FullName,
                 Role = staff.Role?.RoleName ?? "Staff",
-                IsStaff = true
+                IsStaff = true,
+                AvatarUrl = staff.AvatarUrl
             };
 
             // Sinh chuỗi Token và gán vào DTO

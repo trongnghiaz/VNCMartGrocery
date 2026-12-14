@@ -13,6 +13,8 @@ namespace VNC.Application.Models.Products
         public int StockQuantity { get; set; }
         public decimal RatingAverage { get; set; }
         public bool IsAvailable => StockQuantity > 0; // Thuộc tính tự tính toán
+        public bool IsVisible { get; set; }
+        public int CategoryId { get; set; }
         public string CategoryName { get; set; } = string.Empty;
     }
 }
