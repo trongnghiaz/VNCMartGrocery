@@ -172,7 +172,7 @@ namespace VNC.Application.Services
                 return new TopProductDto
                 {
                     ProductId = x.ProductId,
-                    ProductName = product?.ProductName ?? x.FallbackProductName,
+                    ProductName = product?.ProductName ?? x.FallbackProductName ?? string.Empty,
                     ThumbnailUrl = product?.ThumbnailUrl,
                     TotalQuantitySold = x.TotalQuantitySold,
                     TotalRevenue = x.TotalRevenue

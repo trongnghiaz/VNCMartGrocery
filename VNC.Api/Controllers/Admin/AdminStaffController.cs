@@ -1,8 +1,8 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using VNC.Application.Interfaces;
 using VNC.Application.Models;
+using VNC.Application.Models.Admin.Staffs;
 
 namespace VNC.Api.Controllers.Admin
 {
@@ -11,72 +11,62 @@ namespace VNC.Api.Controllers.Admin
     [Authorize(Roles = "Admin")]
     public class AdminStaffController : ControllerBase
     {
-        private readonly IAppDbContext _context;
+        private readonly IAdminStaffService _adminStaffService;
 
-        public AdminStaffController(IAppDbContext context)
+        public AdminStaffController(IAdminStaffService adminStaffService)
         {
-            _context = context;
+            _adminStaffService = adminStaffService;
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetStaffs()
+        public async Task<IActionResult> GetStaffs([FromQuery] GetAdminStaffsRequest request)
         {
-            var result = await _context.Staffs
-                .Include(s => s.Role)
-                .OrderByDescending(s => s.CreatedAt)
-                .Select(s => new
-                {
-                    s.StaffId,
-                    s.FullName,
-                    s.Email,
-                    s.IsActive,
-                    s.CreatedAt,
-                    s.RoleId,
-                    RoleName = s.Role.RoleName
-                })
-                .ToListAsync();
-
-            return Ok(ApiResponse<object>.Success(result));
+            var result = await _adminStaffService.GetStaffsAsync(request);
+            return Ok(ApiResponse<PagedResult<AdminStaffDto>>.Success(result));
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
-            var staff = await _context.Staffs
-                .Include(s => s.Role)
-                .Where(s => s.StaffId == id)
-                .Select(s => new
-                {
-                    s.StaffId,
-                    s.FullName,
-                    s.Email,
-                    s.IsActive,
-                    s.CreatedAt,
-                    s.RoleId,
-                    RoleName = s.Role.RoleName
-                })
-                .FirstOrDefaultAsync();
+            var staff = await _adminStaffService.GetStaffByIdAsync(id);
 
             if (staff == null)
             {
-                return NotFound(ApiResponse<object>.Failure("Không tìm thấy nhân viên."));
+                return NotFound(ApiResponse<AdminStaffDto>.Failure("Không tìm thấy nhân viên."));
             }
 
-            return Ok(ApiResponse<object>.Success(staff));
+            return Ok(ApiResponse<AdminStaffDto>.Success(staff));
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> Create([FromBody] CreateStaffRequest request)
+        {
+            var result = await _adminStaffService.CreateStaffAsync(request);
+            return CreatedAtAction(nameof(GetById), new { id = result.StaffId }, ApiResponse<AdminStaffDto>.Success(result, 201));
+        }
+
+        [HttpPut("{id}")]
+        public async Task<IActionResult> Update(int id, [FromBody] UpdateStaffRequest request)
+        {
+            var success = await _adminStaffService.UpdateStaffAsync(id, request);
+
+            if (!success)
+            {
+                return NotFound(ApiResponse<bool>.Failure("Không tìm thấy nhân viên để cập nhật."));
+            }
+
+            return Ok(ApiResponse<bool>.Success(true));
         }
 
         [HttpPut("{id}/lock")]
         public async Task<IActionResult> LockStaff(int id)
         {
-            var staff = await _context.Staffs.FirstOrDefaultAsync(s => s.StaffId == id);
+            var success = await _adminStaffService.LockStaffAsync(id);
 
-            if (staff == null)
+            if (!success)
             {
                 return NotFound(ApiResponse<bool>.Failure("Không tìm thấy nhân viên để khóa."));
             }
-
-            staff.IsActive = false;
-            await _context.SaveChangesAsync();
 
             return Ok(ApiResponse<bool>.Success(true));
         }
@@ -84,15 +74,12 @@ namespace VNC.Api.Controllers.Admin
         [HttpPut("{id}/unlock")]
         public async Task<IActionResult> UnlockStaff(int id)
         {
-            var staff = await _context.Staffs.FirstOrDefaultAsync(s => s.StaffId == id);
+            var success = await _adminStaffService.UnlockStaffAsync(id);
 
-            if (staff == null)
+            if (!success)
             {
                 return NotFound(ApiResponse<bool>.Failure("Không tìm thấy nhân viên để mở khóa."));
             }
-
-            staff.IsActive = true;
-            await _context.SaveChangesAsync();
 
             return Ok(ApiResponse<bool>.Success(true));
         }
