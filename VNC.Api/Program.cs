@@ -29,6 +29,34 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new EnumerationJsonConverterFactory());
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var errors = context.ModelState
+                .Where(ms => ms.Value is { Errors.Count: > 0 })
+                .ToDictionary(
+                    ms => string.IsNullOrEmpty(ms.Key)
+                        ? ms.Key
+                        : char.ToLowerInvariant(ms.Key[0]) + ms.Key[1..],
+                    ms => ms.Value!.Errors
+                        .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Giá trị không hợp lệ." : e.ErrorMessage)
+                        .ToArray());
+
+            var firstError = errors.Values.SelectMany(v => v).FirstOrDefault()
+                ?? "Dữ liệu yêu cầu không hợp lệ.";
+
+            var response = new ApiResponse<Dictionary<string, string[]>>
+            {
+                IsSuccess = false,
+                Data = errors,
+                ErrorMessage = firstError,
+                StatusCode = StatusCodes.Status400BadRequest
+            };
+
+            return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(response);
+        };
     });
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();

@@ -1,10 +1,16 @@
 ﻿using System.Net;
 using System.Text.Json;
+using VNC.Application.Models;
 
 namespace VNC.Api.Middlewares
 {
     public class ExceptionHandlingMiddleware
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+
         private readonly RequestDelegate _next; // Luân chuyển request sang thành phần tiếp theo
         private readonly ILogger<ExceptionHandlingMiddleware> _logger;
 
@@ -34,39 +40,33 @@ namespace VNC.Api.Middlewares
             // 1. PHÂN LOẠI MÃ LỖI HTTP DỰA TRÊN KIỂU EXCEPTION HOẶC MESSAGE
             if (exception is UnauthorizedAccessException)
             {
-                // Trả về mã 403 Forbidden khi nhân viên chưa có Role
                 context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+            }
+            else if (exception is KeyNotFoundException)
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
             }
             else if (exception is ArgumentException ||
                      exception is InvalidOperationException ||
-                     exception.Message.Contains("không tồn tại") ||
-                     exception.Message.Contains("không đủ tồn kho"))
+                     exception.Message.Contains("không tồn tại", StringComparison.OrdinalIgnoreCase) ||
+                     exception.Message.Contains("không đủ tồn kho", StringComparison.OrdinalIgnoreCase) ||
+                     exception.Message.Contains("không còn được bán", StringComparison.OrdinalIgnoreCase))
             {
-                // Giữ nguyên logic cũ của bạn: Chuyển các lỗi nghiệp vụ thông thường thành 400 Bad Request
                 context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
             }
             else
             {
-                // Mặc định cho các lỗi hệ thống không lường trước được (NullReference, sập DB...)
                 context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
             }
 
-            // 2. ĐÓNG GÓI LẠI ĐỊNH DẠNG PHẢN HỒI (Giữ nguyên cấu trúc object của bạn)
-            var response = new
-            {
-                Success = false,
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message,
-                Detail = context.Response.StatusCode == (int)HttpStatusCode.InternalServerError
-                    ? "Vui lòng liên hệ Admin hệ thống để biết thêm chi tiết."
-                    : "Lỗi xử lý nghiệp vụ hệ thống." // Tinh chỉnh nhẹ để thông báo thân thiện hơn tùy loại lỗi
-            };
+            // 2. THỐNG NHẤT ĐỊNH DẠNG PHẢN HỒI THEO ApiResponse<object>
+            var errorMessage = context.Response.StatusCode == (int)HttpStatusCode.InternalServerError
+                ? "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau."
+                : exception.Message;
 
-            // Lưu ý: Đảm bảo sử dụng CamelCase nếu dự án của bạn đang dùng cấu trúc chữ thường cho Frontend
-            var jsonResponse = JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-            });
+            var response = ApiResponse<object>.Failure(errorMessage, context.Response.StatusCode);
+
+            var jsonResponse = JsonSerializer.Serialize(response, JsonOptions);
 
             return context.Response.WriteAsync(jsonResponse);
         }

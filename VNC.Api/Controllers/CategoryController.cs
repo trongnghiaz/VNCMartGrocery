@@ -21,15 +21,15 @@ namespace VNC.Api.Controllers
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var result = await _categoryService.GetAllCategoriesAsync();
+            var result = await _categoryService.GetVisibleCategoriesAsync();
             return Ok(ApiResponse<List<CategoryDto>>.Success(result));
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
-            var result = await _categoryService.GetCategoryByIdAsync(id);
-            if (result == null) return NotFound(ApiResponse<CategoryDto>.Failure("Không tìm thấy danh mục."));
+            var result = await _categoryService.GetVisibleCategoryByIdAsync(id);
+            if (result == null) return NotFound(ApiResponse<CategoryDto>.Failure("Không tìm thấy danh mục.", StatusCodes.Status404NotFound));
             return Ok(ApiResponse<CategoryDto>.Success(result));
         }
 

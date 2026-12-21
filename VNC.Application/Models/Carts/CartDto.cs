@@ -23,9 +23,13 @@ namespace VNC.Application.Models.Carts
         // Đổ dữ liệu từ bảng Product sang để hiển thị tên và ảnh
         public string ProductName { get; set; } = string.Empty;
         public string? ThumbnailUrl { get; set; }
+        public string? Unit { get; set; }
 
-        // Giá bán hiện tại của sản phẩm
+        // Giá bán hiện tại và trạng thái tồn kho của sản phẩm
         public decimal Price { get; set; }
+        public int StockQuantity { get; set; }
+        public bool IsVisible { get; set; }
+        public bool IsAvailable => IsVisible && StockQuantity > 0;
         public int Quantity { get; set; }
 
         // Thuộc tính tự tính toán (Read-only property): Thành tiền của dòng này

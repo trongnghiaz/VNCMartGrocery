@@ -1,11 +1,12 @@
 ﻿
+using Microsoft.EntityFrameworkCore;
 using VNC.Application.Interfaces;
 using VNC.Application.Models.Homes;
 using VNC.Application.Models.Products;
 
 namespace VNC.Application.Services
 {
-    public class HomeService: IHomeService
+    public class HomeService : IHomeService
     {
         private readonly IAppDbContext _context;
 
@@ -14,26 +15,69 @@ namespace VNC.Application.Services
             _context = context;
         }
 
-        public Task<List<CategoryProductDto>> GetCategoryProductsAsync()
+        public async Task<List<CategoryProductDto>> GetCategoryProductsAsync()
         {
-            var categoryProducts = _context.Categories
-                .Where(c => c.IsVisible).OrderBy(c => c.DisplayOrder)
-                .Select(c => new CategoryProductDto
+            var rawCategories = await _context.Categories
+                .AsNoTracking()
+                .Where(c => c.IsVisible)
+                .OrderBy(c => c.DisplayOrder)
+                .Select(c => new
                 {
-                    CategoryId = c.CategoryId,
-                    CategoryName = c.CategoryName,
-                    ProductCount = c.Products.Count(),
-                    Products = c.Products.Take(6).Select(p => new ProductDto
-                    {
-                        ProductId = p.ProductId,
-                        ProductName = p.ProductName,
-                        Price = p.Price,
-                        ThumbnailUrl = p.ThumbnailUrl,
-                        IsVisible = p.IsVisible,
-                        CategoryId = p.CategoryId
-                    }).ToList()
-                }).ToList();
-            return Task.FromResult(categoryProducts);
+                    c.CategoryId,
+                    c.CategoryName,
+                    c.Slug,
+                    ProductCount = c.Products.Count(p => p.IsVisible),
+                    Products = c.Products
+                        .Where(p => p.IsVisible)
+                        .OrderByDescending(p => p.CreatedAt)
+                        .Take(6)
+                        .Select(p => new
+                        {
+                            p.ProductId,
+                            p.ProductCode,
+                            p.ProductName,
+                            p.Slug,
+                            p.Price,
+                            p.OriginalPrice,
+                            p.ThumbnailUrl,
+                            p.Unit,
+                            p.Tags,
+                            p.StockQuantity,
+                            p.RatingAverage,
+                            ReviewCount = p.Reviews.Count,
+                            p.IsVisible,
+                            p.CategoryId,
+                            CategoryName = c.CategoryName
+                        })
+                        .ToList()
+                })
+                .ToListAsync();
+
+            return rawCategories.Select(c => new CategoryProductDto
+            {
+                CategoryId = c.CategoryId,
+                CategoryName = c.CategoryName,
+                Slug = c.Slug,
+                ProductCount = c.ProductCount,
+                Products = c.Products.Select(p => new ProductDto
+                {
+                    ProductId = p.ProductId,
+                    ProductCode = p.ProductCode,
+                    ProductName = p.ProductName,
+                    Slug = p.Slug,
+                    Price = p.Price,
+                    OriginalPrice = p.OriginalPrice,
+                    ThumbnailUrl = p.ThumbnailUrl,
+                    Unit = p.Unit,
+                    Tags = ProductService.ParseTags(p.Tags),
+                    StockQuantity = p.StockQuantity,
+                    RatingAverage = p.RatingAverage,
+                    ReviewCount = p.ReviewCount,
+                    IsVisible = p.IsVisible,
+                    CategoryId = p.CategoryId,
+                    CategoryName = p.CategoryName
+                }).ToList()
+            }).ToList();
         }
     }
 }

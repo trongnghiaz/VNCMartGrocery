@@ -48,6 +48,41 @@ namespace VNC.Application.Services
             };
         }
 
+        // 2b. READ VISIBLE ONLY (dành cho khách hàng)
+        public async Task<List<CategoryDto>> GetVisibleCategoriesAsync()
+        {
+            return await _context.Categories
+                .Where(c => c.IsVisible)
+                .OrderBy(c => c.DisplayOrder)
+                .Select(c => new CategoryDto
+                {
+                    CategoryId = c.CategoryId,
+                    CategoryName = c.CategoryName,
+                    Slug = c.Slug,
+                    DisplayOrder = c.DisplayOrder,
+                    IsVisible = c.IsVisible,
+                    Description = c.Description
+                })
+                .ToListAsync();
+        }
+
+        public async Task<CategoryDto?> GetVisibleCategoryByIdAsync(int id)
+        {
+            var category = await _context.Categories
+                .FirstOrDefaultAsync(c => c.CategoryId == id && c.IsVisible);
+            if (category == null) return null;
+
+            return new CategoryDto
+            {
+                CategoryId = category.CategoryId,
+                CategoryName = category.CategoryName,
+                Slug = category.Slug,
+                DisplayOrder = category.DisplayOrder,
+                IsVisible = category.IsVisible,
+                Description = category.Description
+            };
+        }
+
         // 3. CREATE
         public async Task<CategoryDto> CreateCategoryAsync(CreateCategoryRequest request)
         {

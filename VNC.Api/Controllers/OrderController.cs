@@ -22,13 +22,45 @@ namespace VNC.Api.Controllers
             _userContextService = userContextService;
         }
 
+        [HttpGet]
+        [HttpGet("my-orders")]
+        public async Task<IActionResult> GetMyOrders([FromQuery] GetCustomerOrdersRequest request)
+        {
+            int? customerId = _userContextService.GetUserId();
+            if (!customerId.HasValue)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var result = await _orderService.GetCustomerOrdersAsync(customerId.Value, request);
+            return Ok(ApiResponse<PagedResult<CustomerOrderDto>>.Success(result));
+        }
+
+        [HttpGet("{orderCode}")]
+        public async Task<IActionResult> GetOrderByCode(string orderCode)
+        {
+            int? customerId = _userContextService.GetUserId();
+            if (!customerId.HasValue)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var result = await _orderService.GetCustomerOrderByCodeAsync(customerId.Value, orderCode);
+            if (result == null)
+            {
+                return NotFound(ApiResponse<CustomerOrderDetailDto>.Failure("Không tìm thấy đơn hàng.", StatusCodes.Status404NotFound));
+            }
+
+            return Ok(ApiResponse<CustomerOrderDetailDto>.Success(result));
+        }
+
         [HttpPost("checkout")]
         public async Task<IActionResult> Checkout([FromBody] CreateOrderDto request)
         {
             int? customerId = _userContextService.GetUserId();
             if (!customerId.HasValue)
             {
-                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng."));
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng.", StatusCodes.Status401Unauthorized));
             }
 
             string resultOrderCode = await _orderService.CreateOrderAsync(request, customerId.Value);
@@ -36,10 +68,34 @@ namespace VNC.Api.Controllers
             return Ok(ApiResponse<string>.Success(resultOrderCode));
         }
 
+        [HttpPut("{orderCode}/cancel")]
+        public async Task<IActionResult> CancelOrder(string orderCode)
+        {
+            int? customerId = _userContextService.GetUserId();
+            if (!customerId.HasValue)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var success = await _orderService.CancelOrderAsync(customerId.Value, orderCode);
+            if (!success)
+            {
+                return NotFound(ApiResponse<bool>.Failure("Không tìm thấy đơn hàng.", StatusCodes.Status404NotFound));
+            }
+
+            return Ok(ApiResponse<bool>.Success(true));
+        }
+
         [HttpGet("{orderCode}/qr-payment")]
         public async Task<IActionResult> GetQrPayment(string orderCode)
         {
-            var result = await _orderService.GenerateOrderQrPaymentAsync(orderCode);
+            int? customerId = _userContextService.GetUserId();
+            if (!customerId.HasValue)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính tài khoản người dùng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var result = await _orderService.GenerateOrderQrPaymentAsync(orderCode, customerId.Value);
             return Ok(ApiResponse<QrPaymentResultDto>.Success(result));
         }
     }

@@ -74,126 +74,131 @@ namespace VNC.Application.Services
         }
         public async Task<string> CreateOrderAsync(CreateOrderDto dto, int customerId)
         {
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            var strategy = _context.Database.CreateExecutionStrategy();
 
-            try
+            return await strategy.ExecuteAsync(async () =>
             {
-                string orderCode = await GenerateOrderCodeInternalAsync("VNC", "CS1");
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-                decimal totalOriginalAmount = 0;
-                var orderItems = new List<OrderItem>();
-
-                //foreach (var item in dto.Items)
-                //{
-                //    var product = await _context.Products.FindAsync(item.ProductId);
-                //    if (product == null)
-                //        throw new Exception($"Sản phẩm với ID {item.ProductId} không tồn tại.");
-
-                //    if (product.StockQuantity < item.Quantity)
-                //        throw new Exception($"Sản phẩm {product.ProductName} không đủ tồn kho.");
-
-                //    product.StockQuantity -= item.Quantity;
-
-                //    var amount = product.Price * item.Quantity;
-                //    totalOriginalAmount += amount;
-
-                //    orderItems.Add(new OrderItem
-                //    {
-                //        ProductId = product.ProductId,
-                //        ProductName = product.ProductName,
-                //        Price = product.Price,
-                //        Quantity = item.Quantity,
-                //        Amount = amount
-                //    });
-                //}
-                var requestedItems = dto.Items
-                    .GroupBy(i => i.ProductId)
-                    .Select(g => new
-                    {
-                        ProductId = g.Key,
-                        Quantity = g.Sum(x => x.Quantity)
-                    })
-                    .ToList();
-                foreach (var item in requestedItems)
+                try
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
+                    string orderCode = await GenerateOrderCodeInternalAsync("VNC", "CS1");
 
-                    if (product == null)
+                    decimal totalOriginalAmount = 0;
+                    var orderItems = new List<OrderItem>();
+
+                    //foreach (var item in dto.Items)
+                    //{
+                    //    var product = await _context.Products.FindAsync(item.ProductId);
+                    //    if (product == null)
+                    //        throw new Exception($"Sản phẩm với ID {item.ProductId} không tồn tại.");
+
+                    //    if (product.StockQuantity < item.Quantity)
+                    //        throw new Exception($"Sản phẩm {product.ProductName} không đủ tồn kho.");
+
+                    //    product.StockQuantity -= item.Quantity;
+
+                    //    var amount = product.Price * item.Quantity;
+                    //    totalOriginalAmount += amount;
+
+                    //    orderItems.Add(new OrderItem
+                    //    {
+                    //        ProductId = product.ProductId,
+                    //        ProductName = product.ProductName,
+                    //        Price = product.Price,
+                    //        Quantity = item.Quantity,
+                    //        Amount = amount
+                    //    });
+                    //}
+                    var requestedItems = dto.Items
+                        .GroupBy(i => i.ProductId)
+                        .Select(g => new
+                        {
+                            ProductId = g.Key,
+                            Quantity = g.Sum(x => x.Quantity)
+                        })
+                        .ToList();
+                    foreach (var item in requestedItems)
                     {
-                        throw new Exception($"Sản phẩm với ID {item.ProductId} không tồn tại.");
+                        var product = await _context.Products.FindAsync(item.ProductId);
+
+                        if (product == null)
+                        {
+                            throw new Exception($"Sản phẩm với ID {item.ProductId} không tồn tại.");
+                        }
+
+                        if (!product.IsVisible)
+                        {
+                            throw new InvalidOperationException($"Sản phẩm {product.ProductName} hiện không còn được bán.");
+                        }
+
+                        if (product.StockQuantity < item.Quantity)
+                        {
+                            throw new Exception($"Sản phẩm {product.ProductName} không đủ tồn kho.");
+                        }
+
+                        product.StockQuantity -= item.Quantity;
+
+                        var amount = product.Price * item.Quantity;
+                        totalOriginalAmount += amount;
+
+                        orderItems.Add(new OrderItem
+                        {
+                            ProductId = product.ProductId,
+                            ProductName = product.ProductName,
+                            Price = product.Price,
+                            Quantity = item.Quantity,
+                            Amount = amount
+                        });
                     }
 
-                    if (!product.IsVisible)
+                    var order = new Order
                     {
-                        throw new Exception($"Sản phẩm {product.ProductName} hiện không còn được bán.");
+                        OrderCode = orderCode,
+                        CustomerId = customerId,
+                        OrderStatus = OrderStatusEnum.Processing,
+                        PaymentMethod = PaymentMethodEnum.FromName(dto.PaymentMethod),
+                        PaymentStatus = PaymentStatusEnum.Unpaid,
+                        ReceiverName = dto.ReceiverName,
+                        ReceiverPhone = dto.ReceiverPhone,
+                        ShippingAddress = dto.ShippingAddress,
+                        TotalOriginalAmount = totalOriginalAmount,
+                        TotalPayAmount = totalOriginalAmount,
+                        Note = dto.Note,
+                        OrderItems = orderItems
+                    };
+
+                    // 4. Lưu vào Database
+                    _context.Orders.Add(order);
+
+                    var productIdsInOrder = requestedItems.Select(i => i.ProductId).ToList();//dto.Items.Select(i => i.ProductId).ToList();
+                    var cartItemsToRemove = await _context.CartItems
+                        .Where(ci => ci.Cart.CustomerId == customerId && productIdsInOrder.Contains(ci.ProductId))
+                        .ToListAsync();
+
+                    if (cartItemsToRemove.Any())
+                    {
+                        _context.CartItems.RemoveRange(cartItemsToRemove);
                     }
 
-                    if (product.StockQuantity < item.Quantity)
-                    {
-                        throw new Exception($"Sản phẩm {product.ProductName} không đủ tồn kho.");
-                    }
+                    // 6. Lưu tất cả thay đổi xuống Database (Trừ kho, Thêm đơn, Xóa giỏ)
+                    await _context.SaveChangesAsync();
 
-                    product.StockQuantity -= item.Quantity;
+                    await transaction.CommitAsync();
 
-                    var amount = product.Price * item.Quantity;
-                    totalOriginalAmount += amount;
-
-                    orderItems.Add(new OrderItem
-                    {
-                        ProductId = product.ProductId,
-                        ProductName = product.ProductName,
-                        Price = product.Price,
-                        Quantity = item.Quantity,
-                        Amount = amount
-                    });
+                    return orderCode;
                 }
-
-                var order = new Order
+                catch (DbUpdateConcurrencyException)
                 {
-                    OrderCode = orderCode,
-                    CustomerId = customerId,
-                    OrderStatus = OrderStatusEnum.Processing,
-                    PaymentMethod = PaymentMethodEnum.FromName(dto.PaymentMethod),
-                    PaymentStatus = PaymentStatusEnum.Unpaid,
-                    ReceiverName = dto.ReceiverName,
-                    ReceiverPhone = dto.ReceiverPhone,
-                    ShippingAddress = dto.ShippingAddress,
-                    TotalOriginalAmount = totalOriginalAmount,
-                    TotalPayAmount = totalOriginalAmount,
-                    Note = dto.Note,
-                    OrderItems = orderItems
-                };
-
-                // 4. Lưu vào Database
-                _context.Orders.Add(order);
-                
-                var productIdsInOrder = requestedItems.Select(i => i.ProductId).ToList();//dto.Items.Select(i => i.ProductId).ToList();
-                var cartItemsToRemove = await _context.CartItems
-                    .Where(ci => ci.Cart.CustomerId == customerId && productIdsInOrder.Contains(ci.ProductId))
-                    .ToListAsync();
-
-                if (cartItemsToRemove.Any())
-                {
-                    _context.CartItems.RemoveRange(cartItemsToRemove);
+                    await transaction.RollbackAsync();
+                    throw new InvalidOperationException("Tồn kho vừa thay đổi, vui lòng kiểm tra giỏ hàng và thử lại.");
                 }
-
-                // 6. Lưu tất cả thay đổi xuống Database (Trừ kho, Thêm đơn, Xóa giỏ)
-                await _context.SaveChangesAsync();
-
-                await transaction.CommitAsync();
-
-                return orderCode;
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                await transaction.RollbackAsync();
-                throw new InvalidOperationException("Tồn kho vừa thay đổi, vui lòng kiểm tra giỏ hàng và thử lại.");
-            }
-            catch
-            {
-                await transaction.RollbackAsync();
-                throw;
-            }
+                catch
+                {
+                    await transaction.RollbackAsync();
+                    throw;
+                }
+            });
         }
         private async Task<string> GenerateOrderCodeInternalAsync(string storeCode, string branchCode)
         {
@@ -228,22 +233,22 @@ namespace VNC.Application.Services
 
             return $"{storeCode}-{branchCode}-{dateStr}-{sequenceStr}";
         }
-        public async Task<QrPaymentResultDto> GenerateOrderQrPaymentAsync(string orderCode)
+        public async Task<QrPaymentResultDto> GenerateOrderQrPaymentAsync(string orderCode, int customerId)
         {
             var order = await _context.Orders
                 .AsNoTracking()
-                .FirstOrDefaultAsync(o => o.OrderCode == orderCode);
+                .FirstOrDefaultAsync(o => o.OrderCode == orderCode && o.CustomerId == customerId);
 
             if (order == null)
-                        throw new Exception($"Không tìm thấy đơn hàng với mã {orderCode}.");
+                throw new KeyNotFoundException($"Không tìm thấy đơn hàng với mã {orderCode}.");
 
             // 1. Chuẩn bị các tham số cần thiết
             string bankBin = _appSettings.VietQRSettings.BankBin;
-                    string accountNumber = _appSettings.VietQRSettings.AccountNumber;
-                    string template = _appSettings.VietQRSettings.Template;
-                    string accountName = Uri.EscapeDataString(_appSettings.VietQRSettings.AccountName);
+            string accountNumber = _appSettings.VietQRSettings.AccountNumber;
+            string template = _appSettings.VietQRSettings.Template;
+            string accountName = Uri.EscapeDataString(_appSettings.VietQRSettings.AccountName);
 
-                    int amount = (int)order.TotalPayAmount;
+            int amount = (int)order.TotalPayAmount;
             string description = Uri.EscapeDataString($"THANH TOAN DON HANG {orderCode}");
 
             // 2. Định dạng chuỗi URL động bằng string.Format cực kỳ sạch sẽ!
@@ -264,6 +269,176 @@ namespace VNC.Application.Services
                 OrderCode = orderCode,
                 TotalAmount = order.TotalPayAmount
             };
+        }
+
+        public async Task<PagedResult<CustomerOrderDto>> GetCustomerOrdersAsync(int customerId, GetCustomerOrdersRequest request)
+        {
+            request.PageNumber = Math.Max(1, request.PageNumber);
+            request.PageSize = Math.Clamp(request.PageSize, 1, 100);
+
+            var query = _context.Orders
+                .AsNoTracking()
+                .Where(o => o.CustomerId == customerId);
+
+            if (request.OrderStatusValue.HasValue)
+            {
+                var status = OrderStatusEnum.FromValue(request.OrderStatusValue.Value);
+                query = query.Where(o => o.OrderStatus == status);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                var term = request.SearchTerm.Trim().ToLower();
+                query = query.Where(o => o.OrderCode.ToLower().Contains(term));
+            }
+
+            var totalCount = await query.CountAsync();
+
+            var rawItems = await query
+                .OrderByDescending(o => o.OrderDate)
+                .Skip((request.PageNumber - 1) * request.PageSize)
+                .Take(request.PageSize)
+                .Select(o => new
+                {
+                    o.OrderId,
+                    o.OrderCode,
+                    o.OrderDate,
+                    o.OrderStatus,
+                    o.PaymentMethod,
+                    o.PaymentStatus,
+                    TotalItems = o.OrderItems.Sum(oi => oi.Quantity),
+                    o.TotalOriginalAmount,
+                    o.DiscountAmount,
+                    o.ShippingFee,
+                    o.TotalPayAmount
+                })
+                .ToListAsync();
+
+            var items = rawItems.Select(o => new CustomerOrderDto
+            {
+                OrderId = o.OrderId,
+                OrderCode = o.OrderCode,
+                OrderDate = o.OrderDate,
+                OrderStatusValue = o.OrderStatus.Value,
+                OrderStatus = o.OrderStatus.Name,
+                PaymentMethod = o.PaymentMethod.Name,
+                PaymentStatus = o.PaymentStatus.Name,
+                TotalItems = o.TotalItems,
+                TotalOriginalAmount = o.TotalOriginalAmount,
+                DiscountAmount = o.DiscountAmount,
+                ShippingFee = o.ShippingFee,
+                TotalPayAmount = o.TotalPayAmount,
+                CanCancel = o.OrderStatus == OrderStatusEnum.Pending || o.OrderStatus == OrderStatusEnum.Processing
+            }).ToList();
+
+            return new PagedResult<CustomerOrderDto>
+            {
+                Items = items,
+                TotalCount = totalCount,
+                PageNumber = request.PageNumber,
+                PageSize = request.PageSize
+            };
+        }
+
+        public async Task<CustomerOrderDetailDto?> GetCustomerOrderByCodeAsync(int customerId, string orderCode)
+        {
+            var order = await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.OrderItems)
+                    .ThenInclude(oi => oi.Product)
+                .FirstOrDefaultAsync(o => o.OrderCode == orderCode && o.CustomerId == customerId);
+
+            if (order == null)
+            {
+                return null;
+            }
+
+            return new CustomerOrderDetailDto
+            {
+                OrderId = order.OrderId,
+                OrderCode = order.OrderCode,
+                OrderDate = order.OrderDate,
+                OrderStatusValue = order.OrderStatus.Value,
+                OrderStatus = order.OrderStatus.Name,
+                PaymentMethod = order.PaymentMethod.Name,
+                PaymentStatus = order.PaymentStatus.Name,
+                TotalItems = order.OrderItems.Sum(oi => oi.Quantity),
+                TotalOriginalAmount = order.TotalOriginalAmount,
+                DiscountAmount = order.DiscountAmount,
+                ShippingFee = order.ShippingFee,
+                TotalPayAmount = order.TotalPayAmount,
+                CanCancel = order.OrderStatus == OrderStatusEnum.Pending || order.OrderStatus == OrderStatusEnum.Processing,
+                ReceiverName = order.ReceiverName,
+                ReceiverPhone = order.ReceiverPhone,
+                ShippingAddress = order.ShippingAddress,
+                Note = order.Note,
+                Items = order.OrderItems.Select(oi => new CustomerOrderItemDto
+                {
+                    OrderItemId = oi.OrderItemId,
+                    ProductId = oi.ProductId,
+                    ProductName = oi.ProductName,
+                    ThumbnailUrl = oi.Product?.ThumbnailUrl,
+                    Unit = oi.Product?.Unit,
+                    Price = oi.Price,
+                    Quantity = oi.Quantity,
+                    Amount = oi.Amount
+                }).ToList()
+            };
+        }
+
+        public async Task<bool> CancelOrderAsync(int customerId, string orderCode)
+        {
+            using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                var order = await _context.Orders
+                    .Include(o => o.OrderItems)
+                    .FirstOrDefaultAsync(o => o.OrderCode == orderCode && o.CustomerId == customerId);
+
+                if (order == null)
+                {
+                    return false;
+                }
+
+                if (order.OrderStatus != OrderStatusEnum.Pending && order.OrderStatus != OrderStatusEnum.Processing)
+                {
+                    throw new InvalidOperationException($"Không thể hủy đơn hàng ở trạng thái '{order.OrderStatus.Name}'.");
+                }
+
+                if (!order.IsStockReturned)
+                {
+                    foreach (var item in order.OrderItems)
+                    {
+                        var product = await _context.Products
+                            .FirstOrDefaultAsync(p => p.ProductId == item.ProductId);
+
+                        if (product != null)
+                        {
+                            product.StockQuantity += item.Quantity;
+                        }
+                    }
+
+                    order.IsStockReturned = true;
+                }
+
+                order.OrderStatus = OrderStatusEnum.Cancelled;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync();
+                throw new InvalidOperationException("Tồn kho vừa thay đổi, vui lòng thử lại.");
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
         }
     }
 }

@@ -36,7 +36,7 @@ namespace VNC.Api.Controllers
             var result = await _authService.LoginCustomerAsync(request);
             if (result == null)
             {
-                return Unauthorized(ApiResponse<AuthResultDto>.Failure("Số điện thoại hoặc mật khẩu không chính xác."));
+                return Unauthorized(ApiResponse<AuthResultDto>.Failure("Số điện thoại hoặc mật khẩu không chính xác.", StatusCodes.Status401Unauthorized));
             }
             return Ok(ApiResponse<AuthResultDto>.Success(result));
         }
@@ -47,19 +47,53 @@ namespace VNC.Api.Controllers
             var result = await _authService.LoginStaffAsync(request);
             if (result == null)
             {
-                return Unauthorized(ApiResponse<AuthResultDto>.Failure("Email hoặc mật khẩu không chính xác."));
+                return Unauthorized(ApiResponse<AuthResultDto>.Failure("Email hoặc mật khẩu không chính xác.", StatusCodes.Status401Unauthorized));
             }
             return Ok(ApiResponse<AuthResultDto>.Success(result));
         }
+
         [HttpPost("otp")]
-        public async Task<IActionResult> GetOTP([FromBody] LoginRequest request)
+        public async Task<IActionResult> GetOTP([FromBody] RequestOtpRequest request)
         {
-            var result = await _authService.GetOTPAsync(request);
+            var result = await _authService.RequestLoginOtpAsync(request);
             if (result == null)
             {
-                return BadRequest(ApiResponse<AuthResultDto>.Failure("Không thể tạo OTP."));
+                return NotFound(ApiResponse<OtpResponseDto>.Failure("Không tìm thấy tài khoản khách hàng hoạt động với số điện thoại này.", StatusCodes.Status404NotFound));
+            }
+            return Ok(ApiResponse<OtpResponseDto>.Success(result));
+        }
+
+        [HttpPost("otp/verify")]
+        public async Task<IActionResult> VerifyOTP([FromBody] VerifyOtpRequest request)
+        {
+            var result = await _authService.VerifyLoginOtpAsync(request);
+            if (result == null)
+            {
+                return Unauthorized(ApiResponse<AuthResultDto>.Failure("Mã OTP không hợp lệ hoặc đã hết hạn.", StatusCodes.Status401Unauthorized));
             }
             return Ok(ApiResponse<AuthResultDto>.Success(result));
+        }
+
+        [HttpPost("forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
+        {
+            var result = await _authService.ForgotPasswordAsync(request);
+            if (result == null)
+            {
+                return NotFound(ApiResponse<OtpResponseDto>.Failure("Không tìm thấy tài khoản khách hàng hoạt động với số điện thoại này.", StatusCodes.Status404NotFound));
+            }
+            return Ok(ApiResponse<OtpResponseDto>.Success(result));
+        }
+
+        [HttpPost("reset-password")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
+        {
+            var success = await _authService.ResetPasswordAsync(request);
+            if (!success)
+            {
+                return NotFound(ApiResponse<bool>.Failure("Không tìm thấy tài khoản khách hàng hoạt động với số điện thoại này.", StatusCodes.Status404NotFound));
+            }
+            return Ok(ApiResponse<bool>.Success(true));
         }
     }
 }

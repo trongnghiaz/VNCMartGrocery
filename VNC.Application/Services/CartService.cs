@@ -37,6 +37,20 @@ namespace VNC.Application.Services
         // 2. THÊM SẢN PHẨM VÀO GIỎ HÀNG
         public async Task<CartDto> AddToCartAsync(int customerId, AddToCartRequest request)
         {
+            var product = await _context.Products
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.ProductId == request.ProductId);
+
+            if (product == null)
+            {
+                throw new ArgumentException($"Sản phẩm với ID {request.ProductId} không tồn tại.");
+            }
+
+            if (!product.IsVisible)
+            {
+                throw new InvalidOperationException($"Sản phẩm {product.ProductName} hiện không còn được bán.");
+            }
+
             // Lấy giỏ hàng hiện tại (hoặc tạo mới nếu chưa có)
             var cart = await _context.Carts
                 .Include(c => c.CartItems)
@@ -82,7 +96,10 @@ namespace VNC.Application.Services
                 .Include(c => c.CartItems)
                 .FirstOrDefaultAsync(c => c.CustomerId == customerId);
 
-            if (cart == null) throw new Exception("Không tìm thấy giỏ hàng.");
+            if (cart == null)
+            {
+                return await GetCartAsync(customerId);
+            }
 
             var item = cart.CartItems.FirstOrDefault(ci => ci.ProductId == productId);
             if (item != null)
@@ -111,12 +128,32 @@ namespace VNC.Application.Services
                 .Include(c => c.CartItems)
                 .FirstOrDefaultAsync(c => c.CustomerId == customerId);
 
-            if (cart == null) throw new Exception("Không tìm thấy giỏ hàng.");
+            if (cart == null)
+            {
+                return await GetCartAsync(customerId);
+            }
 
             var item = cart.CartItems.FirstOrDefault(ci => ci.ProductId == productId);
             if (item != null)
             {
                 _context.CartItems.Remove(item);
+                cart.UpdatedAt = DateTime.Now;
+                await _context.SaveChangesAsync();
+            }
+
+            return await GetCartAsync(customerId);
+        }
+
+        // 5. XÓA TOÀN BỘ GIỎ HÀNG
+        public async Task<CartDto> ClearCartAsync(int customerId)
+        {
+            var cart = await _context.Carts
+                .Include(c => c.CartItems)
+                .FirstOrDefaultAsync(c => c.CustomerId == customerId);
+
+            if (cart != null && cart.CartItems.Any())
+            {
+                _context.CartItems.RemoveRange(cart.CartItems);
                 cart.UpdatedAt = DateTime.Now;
                 await _context.SaveChangesAsync();
             }
@@ -130,13 +167,18 @@ namespace VNC.Application.Services
             return new CartDto
             {
                 CartId = cart.CartId,
+                CustomerId = cart.CustomerId,
+                UpdatedAt = cart.UpdatedAt,
                 Items = cart.CartItems.Select(ci => new CartItemDto
                 {
                     CartItemId = ci.CartItemId,
                     ProductId = ci.ProductId,
                     ProductName = ci.Product?.ProductName ?? "Sản phẩm không xác định",
                     ThumbnailUrl = ci.Product?.ThumbnailUrl,
+                    Unit = ci.Product?.Unit,
                     Price = ci.Product?.Price ?? 0,
+                    StockQuantity = ci.Product?.StockQuantity ?? 0,
+                    IsVisible = ci.Product?.IsVisible ?? false,
                     Quantity = ci.Quantity
                 }).ToList()
             };

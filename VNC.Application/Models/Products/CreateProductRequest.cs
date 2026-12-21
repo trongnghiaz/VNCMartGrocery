@@ -30,6 +30,14 @@ namespace VNC.Application.Models.Products
         [StringLength(500)]
         public string? ThumbnailUrl { get; set; }
 
+        [StringLength(50)]
+        public string? Unit { get; set; }
+
+        public string? NutritionInfo { get; set; }
+
+        [StringLength(200)]
+        public string? Tags { get; set; }
+
         [Range(0, int.MaxValue)]
         public int StockQuantity { get; set; } = 0;
     }

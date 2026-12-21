@@ -12,12 +12,11 @@ namespace VNC.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "AvatarUrl",
-                table: "Staffs",
-                type: "character varying(500)",
-                maxLength: 500,
-                nullable: true);
+            // Some databases already have this column even though this migration
+            // is not recorded in __EFMigrationsHistory. Keep the migration moving
+            // so the remaining tables and indexes can be created.
+            migrationBuilder.Sql(
+                "ALTER TABLE \"Staffs\" ADD COLUMN IF NOT EXISTS \"AvatarUrl\" character varying(500);");
 
             migrationBuilder.CreateTable(
                 name: "AdminNotifications",

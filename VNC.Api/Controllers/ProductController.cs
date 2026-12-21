@@ -11,26 +11,50 @@ namespace VNC.Api.Controllers
     public class ProductController : ControllerBase
     {
         private readonly IProductService _productService;
+        private readonly IUserContextService _userContextService;
 
-        public ProductController(IProductService productService)
+        public ProductController(IProductService productService, IUserContextService userContextService)
         {
             _productService = productService;
+            _userContextService = userContextService;
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetProducts([FromQuery] GetProductsRequest request)
+        public async Task<IActionResult> GetProducts([FromQuery] GetPublicProductsRequest request)
         {
             var result = await _productService.GetProductsAsync(request);
             return Ok(ApiResponse<PagedResult<ProductDto>>.Success(result));
         }
+
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
             var result = await _productService.GetProductByIdAsync(id);
             if (result == null)
-                return NotFound(ApiResponse<ProductDetailDto>.Failure("Không tìm thấy sản phẩm."));
+                return NotFound(ApiResponse<ProductDetailDto>.Failure("Không tìm thấy sản phẩm.", StatusCodes.Status404NotFound));
 
             return Ok(ApiResponse<ProductDetailDto>.Success(result));
+        }
+
+        [HttpGet("{id}/reviews")]
+        public async Task<IActionResult> GetReviews(int id, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10)
+        {
+            var result = await _productService.GetProductReviewsAsync(id, pageNumber, pageSize);
+            return Ok(ApiResponse<PagedResult<ProductReviewDto>>.Success(result));
+        }
+
+        [HttpPost("{id}/reviews")]
+        [Authorize]
+        public async Task<IActionResult> CreateReview(int id, [FromBody] CreateProductReviewRequest request)
+        {
+            int? customerId = _userContextService.GetUserId();
+            if (!customerId.HasValue)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var result = await _productService.CreateProductReviewAsync(id, customerId.Value, request);
+            return StatusCode(StatusCodes.Status201Created, ApiResponse<ProductReviewDto>.Success(result, StatusCodes.Status201Created));
         }
 
         //[HttpPost]

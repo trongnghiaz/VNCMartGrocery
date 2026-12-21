@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using VNC.Application.Interfaces;
 using VNC.Application.Models;
@@ -118,38 +119,124 @@ namespace VNC.Application.Services
             result.Token = GenerateJwtToken(result);
             return result;
         }
-        public async Task<AuthResultDto?> GetOTPAsync(LoginRequest request)
+        public async Task<OtpResponseDto?> RequestLoginOtpAsync(RequestOtpRequest request)
         {
-            // Kiểm tra xem khách hàng có tồn tại không
+            return await GenerateOtpEntryAsync(request.PhoneNumber.Trim(), "Login");
+        }
+
+        public async Task<AuthResultDto?> VerifyLoginOtpAsync(VerifyOtpRequest request)
+        {
+            var phone = request.PhoneNumber.Trim();
+            var code = request.OtpCode.Trim();
+
             var customer = await _context.Customers
-                .FirstOrDefaultAsync(c => c.PhoneNumber == request.Account && c.IsActive);
+                .FirstOrDefaultAsync(c => c.PhoneNumber == phone && c.IsActive);
+
             if (customer == null)
             {
                 return null;
             }
-            // Tạo mã OTP ngẫu nhiên (ví dụ: 6 chữ số)
-            var random = new Random();
-            var otpCode = random.Next(100000, 999999).ToString();
-            // Lưu mã OTP vào cơ sở dữ liệu hoặc bộ nhớ tạm thời (ví dụ: Redis) với thời gian hết hạn
-            // Ví dụ: Lưu vào cơ sở dữ liệu (cần tạo bảng OTP nếu chưa có)
-            var otpEntry = new OTPEntry
+
+            var otpEntry = await _context.OTPEntries
+                .Where(o => o.PhoneNumber == phone
+                         && o.OTPCode == code
+                         && o.Purpose == "Login"
+                         && !o.IsUsed)
+                .OrderByDescending(o => o.ExpirationTime)
+                .FirstOrDefaultAsync();
+
+            if (otpEntry == null || otpEntry.ExpirationTime < DateTime.Now)
             {
-                PhoneNumber = customer.PhoneNumber,
-                OTPCode = otpCode,
-                ExpirationTime = DateTime.Now.AddMinutes(5) // Mã OTP hết hạn sau 5 phút
-            };
-            _context.OTPEntries.Add(otpEntry);
+                return null;
+            }
+
+            otpEntry.IsUsed = true;
             await _context.SaveChangesAsync();
-            // Gửi mã OTP đến số điện thoại của khách hàng (cần tích hợp dịch vụ SMS)
-            // Ví dụ: Sử dụng dịch vụ SMS để gửi mã OTP
-            return new AuthResultDto
+
+            var result = new AuthResultDto
             {
                 Id = customer.CustomerId,
                 Account = customer.PhoneNumber,
                 FullName = customer.FullName ?? "Khách hàng",
                 Role = "Customer",
-                IsStaff = false,
-                Token = "" // Trả về mã OTP để kiểm tra ở phía client (hoặc có thể không trả về)
+                IsStaff = false
+            };
+
+            result.Token = GenerateJwtToken(result);
+            return result;
+        }
+
+        public async Task<OtpResponseDto?> ForgotPasswordAsync(ForgotPasswordRequest request)
+        {
+            return await GenerateOtpEntryAsync(request.PhoneNumber.Trim(), "ResetPassword");
+        }
+
+        public async Task<bool> ResetPasswordAsync(ResetPasswordRequest request)
+        {
+            var phone = request.PhoneNumber.Trim();
+            var code = request.OtpCode.Trim();
+
+            var customer = await _context.Customers
+                .FirstOrDefaultAsync(c => c.PhoneNumber == phone && c.IsActive);
+
+            if (customer == null)
+            {
+                return false;
+            }
+
+            var otpEntry = await _context.OTPEntries
+                .Where(o => o.PhoneNumber == phone
+                         && o.OTPCode == code
+                         && o.Purpose == "ResetPassword"
+                         && !o.IsUsed)
+                .OrderByDescending(o => o.ExpirationTime)
+                .FirstOrDefaultAsync();
+
+            if (otpEntry == null || otpEntry.ExpirationTime < DateTime.Now)
+            {
+                throw new ArgumentException("Mã OTP không hợp lệ hoặc đã hết hạn.");
+            }
+
+            customer.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+            otpEntry.IsUsed = true;
+            await _context.SaveChangesAsync();
+
+            return true;
+        }
+
+        private async Task<OtpResponseDto?> GenerateOtpEntryAsync(string phoneNumber, string purpose)
+        {
+            var customer = await _context.Customers
+                .FirstOrDefaultAsync(c => c.PhoneNumber == phoneNumber && c.IsActive);
+
+            if (customer == null)
+            {
+                return null;
+            }
+
+            var expiryMinutes = _setting.OtpSettings.ExpiryMinutes > 0 ? _setting.OtpSettings.ExpiryMinutes : 5;
+            var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            var expiresAt = DateTime.Now.AddMinutes(expiryMinutes);
+
+            var otpEntry = new OTPEntry
+            {
+                PhoneNumber = customer.PhoneNumber,
+                OTPCode = otpCode,
+                Purpose = purpose,
+                IsUsed = false,
+                ExpirationTime = expiresAt
+            };
+
+            _context.OTPEntries.Add(otpEntry);
+            await _context.SaveChangesAsync();
+
+            return new OtpResponseDto
+            {
+                PhoneNumber = customer.PhoneNumber,
+                Purpose = purpose,
+                ExpiresAt = expiresAt,
+                Message = $"Mã OTP đã được tạo và có hiệu lực trong {expiryMinutes} phút.",
+                OtpCode = _setting.OtpSettings.ExposeCodeInResponse ? otpCode : null
             };
         }
         // HÀM BỔ TRỢ: TỰ ĐỘNG KHỞI TẠO VÀ KÝ SỐ ĐỐI TƯỢNG JWT TOKEN

@@ -27,6 +27,7 @@ namespace VNC.Application
             services.AddScoped<IAdminNotificationService, AdminNotificationService>();
             services.AddScoped<ISupportService, SupportService>();
             services.AddScoped<IHomeService, HomeService>();
+            services.AddScoped<ICustomerService, CustomerService>();
             // 3. Nếu bạn dùng MediatR cho mẫu thiết kế CQRS (Rất phổ biến trong Clean Architecture)
             // services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly()));
 

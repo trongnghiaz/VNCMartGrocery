@@ -36,6 +36,15 @@ namespace VNC.Domain.Entities
 
         [StringLength(500)]
         public string? ThumbnailUrl { get; set; }
+
+        [StringLength(50)]
+        public string? Unit { get; set; }
+
+        public string? NutritionInfo { get; set; }
+
+        [StringLength(200)]
+        public string? Tags { get; set; }
+
         [ConcurrencyCheck]
         public int StockQuantity { get; set; } = 0;
 
@@ -50,5 +59,6 @@ namespace VNC.Domain.Entities
         [ForeignKey(nameof(CategoryId))]
         public virtual Category Category { get; set; } = null!;
         public virtual ICollection<ProductImage> Images { get; set; } = new List<ProductImage>();
+        public virtual ICollection<ProductReview> Reviews { get; set; } = new List<ProductReview>();
     }
 }

@@ -29,7 +29,7 @@ namespace VNC.Api.Controllers
                 : null;
 
             var result = await _supportService.CreateTicketAsync(request, customerId);
-            return Ok(ApiResponse<SupportTicketDetailDto>.Success(result, 201));
+            return StatusCode(StatusCodes.Status201Created, ApiResponse<SupportTicketDetailDto>.Success(result, StatusCodes.Status201Created));
         }
     }
 }

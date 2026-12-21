@@ -21,32 +21,33 @@ namespace VNC.Api.Controllers
             _userContextService = userContextService;
         }
 
-        [HttpPost("add")] 
+        [HttpPost("add")]
         public async Task<IActionResult> AddToCart([FromBody] AddToCartRequest request)
         {
             int? customerId = _userContextService.GetUserId();
 
             if (customerId == null)
             {
-                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng."));
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
             }
 
             var result = await _cartService.AddToCartAsync(customerId.Value, request);
             return Ok(ApiResponse<CartDto>.Success(result));
         }
 
-        [HttpGet] 
+        [HttpGet]
         public async Task<IActionResult> GetCart()
         {
             int? customerId = _userContextService.GetUserId();
             if (customerId == null)
             {
-                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng."));
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
             }
 
             var result = await _cartService.GetCartAsync(customerId.Value);
             return Ok(ApiResponse<CartDto>.Success(result));
         }
+
         [HttpPut("items/{productId}")]
         public async Task<IActionResult> UpdateQuantity(int productId, [FromQuery] int quantity)
         {
@@ -54,7 +55,7 @@ namespace VNC.Api.Controllers
 
             if (customerId == null)
             {
-                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng."));
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
             }
 
             var result = await _cartService.UpdateQuantityAsync(customerId.Value, productId, quantity);
@@ -68,10 +69,25 @@ namespace VNC.Api.Controllers
 
             if (customerId == null)
             {
-                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng."));
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
             }
 
             var result = await _cartService.RemoveFromCartAsync(customerId.Value, productId);
+            return Ok(ApiResponse<CartDto>.Success(result));
+        }
+
+        [HttpDelete]
+        [HttpDelete("clear")]
+        public async Task<IActionResult> ClearCart()
+        {
+            int? customerId = _userContextService.GetUserId();
+
+            if (customerId == null)
+            {
+                return Unauthorized(ApiResponse<object>.Failure("Không thể xác định danh tính khách hàng.", StatusCodes.Status401Unauthorized));
+            }
+
+            var result = await _cartService.ClearCartAsync(customerId.Value);
             return Ok(ApiResponse<CartDto>.Success(result));
         }
     }
