@@ -1,7 +1,11 @@
 ﻿
 using Microsoft.Extensions.DependencyInjection;
 using VNC.Application.Interfaces;
+using VNC.Application.Interfaces.Excel;
+using VNC.Application.Models.Products;
 using VNC.Application.Services;
+using VNC.Application.Services.Excel;
+using VNC.Application.Services.Excel.Handlers;
 
 namespace VNC.Application
 {
@@ -28,6 +32,10 @@ namespace VNC.Application
             services.AddScoped<ISupportService, SupportService>();
             services.AddScoped<IHomeService, HomeService>();
             services.AddScoped<ICustomerService, CustomerService>();
+
+            // Excel Import Services & Handlers
+            services.AddScoped<IExcelImportService, ExcelImportService>();
+            services.AddScoped<IExcelImportHandler<ProductImportRow>, ProductImportHandler>();
             // 3. Nếu bạn dùng MediatR cho mẫu thiết kế CQRS (Rất phổ biến trong Clean Architecture)
             // services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly()));
 

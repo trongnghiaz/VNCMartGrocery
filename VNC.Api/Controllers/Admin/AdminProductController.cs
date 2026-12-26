@@ -1,7 +1,9 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VNC.Application.Interfaces;
+using VNC.Application.Interfaces.Excel;
 using VNC.Application.Models;
+using VNC.Application.Models.Excel;
 using VNC.Application.Models.Products;
 
 namespace VNC.Api.Controllers.Admin
@@ -15,11 +17,16 @@ namespace VNC.Api.Controllers.Admin
         private const long MaxImageSizeBytes = 5 * 1024 * 1024;
 
         private readonly IProductService _productService;
+        private readonly IExcelImportService _excelImportService;
         private readonly IWebHostEnvironment _environment;
 
-        public AdminProductController(IProductService productService, IWebHostEnvironment environment)
+        public AdminProductController(
+            IProductService productService,
+            IExcelImportService excelImportService,
+            IWebHostEnvironment environment)
         {
             _productService = productService;
+            _excelImportService = excelImportService;
             _environment = environment;
         }
 
@@ -48,6 +55,53 @@ namespace VNC.Api.Controllers.Admin
         {
             var result = await _productService.CreateProductAsync(request);
             return CreatedAtAction(nameof(GetById), new { id = result.ProductId }, ApiResponse<ProductDetailDto>.Success(result, 201));
+        }
+
+        [HttpGet("import-template")]
+        public IActionResult DownloadImportTemplate()
+        {
+            var (content, fileName) = _excelImportService.GenerateTemplate<ProductImportRow>();
+            const string contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            return File(content, contentType, fileName);
+        }
+
+        [HttpPost("import")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> ImportProducts(
+            IFormFile? file,
+            [FromQuery] bool allOrNothing = true,
+            CancellationToken cancellationToken = default)
+        {
+            if (file == null)
+            {
+                var failure = ExcelImportResult.Failure("Vui lòng chọn file Excel (.xlsx) hợp lệ.");
+                return BadRequest(new ApiResponse<ExcelImportResult>
+                {
+                    IsSuccess = false,
+                    Data = failure,
+                    ErrorMessage = failure.Message,
+                    StatusCode = 400
+                });
+            }
+
+            var options = new ExcelImportOptions
+            {
+                AllOrNothing = allOrNothing
+            };
+
+            var result = await _excelImportService.ImportAsync<ProductImportRow>(file, options, cancellationToken);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(new ApiResponse<ExcelImportResult>
+                {
+                    IsSuccess = false,
+                    Data = result,
+                    ErrorMessage = result.Message,
+                    StatusCode = 400
+                });
+            }
+
+            return Ok(ApiResponse<ExcelImportResult>.Success(result));
         }
 
         [HttpPost("upload-image")]

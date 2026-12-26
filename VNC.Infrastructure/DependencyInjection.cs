@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using VNC.Application.Interfaces;
+using VNC.Application.Interfaces.Excel;
 using VNC.Infrastructure.Persistences;
+using VNC.Infrastructure.Services;
 
 namespace VNC.Infrastructure
 {
@@ -46,6 +48,8 @@ namespace VNC.Infrastructure
             services.AddScoped<IAppDbContext>(provider => provider.GetRequiredService<AppDbContext>());
 
             // 2. Đăng ký các Repositories hoặc Infrastructure Services của bạn ở đây 
+            services.AddScoped<IExcelReader, ClosedXmlReader>();
+            services.AddScoped<IExcelTemplateWriter, ClosedXmlTemplateWriter>();
             var jwtSettings = configuration.GetSection("JwtSettings");
             var secretKey = jwtSettings["SecretKey"] ?? throw new InvalidOperationException("Missing JWT Secret Key");
 
