@@ -22,6 +22,8 @@
 
         public decimal TotalOriginalAmount { get; set; }
 
+        public decimal TotalImportPrice { get; set; }
+
         public decimal DiscountAmount { get; set; }
 
         public decimal ShippingFee { get; set; }

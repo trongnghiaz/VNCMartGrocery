@@ -13,6 +13,8 @@ namespace VNC.Application.Interfaces
 
         Task<AdminOrderDetailDto?> GetOrderByIdAsync(int orderId);
 
+        Task<AdminOrderDetailDto?> UpdateOrderAsync(int orderId, UpdateAdminOrderRequest request);
+
         Task<bool> UpdateOrderStatusAsync(int orderId, short orderStatusValue);
 
         Task<bool> UpdatePaymentStatusAsync(int orderId, short paymentStatusValue);

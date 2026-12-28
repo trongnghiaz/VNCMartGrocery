@@ -53,6 +53,19 @@ namespace VNC.Api.Controllers.Admin
             return Ok(ApiResponse<AdminOrderDetailDto>.Success(result));
         }
 
+        [HttpPut("{id}")]
+        public async Task<IActionResult> UpdateOrder(int id, [FromBody] UpdateAdminOrderRequest request)
+        {
+            var result = await _adminOrderService.UpdateOrderAsync(id, request);
+
+            if (result == null)
+            {
+                return NotFound(ApiResponse<AdminOrderDetailDto>.Failure("Không tìm thấy đơn hàng để cập nhật."));
+            }
+
+            return Ok(ApiResponse<AdminOrderDetailDto>.Success(result));
+        }
+
         [HttpPut("{id}/status")]
         public async Task<IActionResult> UpdateOrderStatus(int id, [FromQuery] short statusValue)
         {

@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using VNC.Application.Interfaces;
 using VNC.Application.Models;
+using VNC.Application.Models.Admin.Products;
 using VNC.Application.Models.Products;
 using VNC.Domain.Entities;
 
@@ -150,7 +151,7 @@ namespace VNC.Application.Services
         }
 
         // 3. CREATE (Thêm sản phẩm mới)
-        public async Task<ProductDetailDto> CreateProductAsync(CreateProductRequest request)
+        public async Task<AdminProductDetailDto> CreateProductAsync(CreateProductRequest request)
         {
             var categoryExists = await _context.Categories.AnyAsync(c => c.CategoryId == request.CategoryId);
             if (!categoryExists)
@@ -166,6 +167,7 @@ namespace VNC.Application.Services
                 CategoryId = request.CategoryId,
                 Price = request.Price,
                 OriginalPrice = request.OriginalPrice,
+                ImportPrice = request.ImportPrice ?? 0m,
                 Description = request.Description,
                 ThumbnailUrl = request.ThumbnailUrl,
                 Unit = string.IsNullOrWhiteSpace(request.Unit) ? null : request.Unit.Trim(),
@@ -200,6 +202,10 @@ namespace VNC.Application.Services
             product.CategoryId = request.CategoryId;
             product.Price = request.Price;
             product.OriginalPrice = request.OriginalPrice;
+            if (request.ImportPrice.HasValue)
+            {
+                product.ImportPrice = request.ImportPrice.Value;
+            }
             product.Description = request.Description;
             product.ThumbnailUrl = request.ThumbnailUrl;
             product.Unit = string.IsNullOrWhiteSpace(request.Unit) ? null : request.Unit.Trim();
@@ -224,7 +230,7 @@ namespace VNC.Application.Services
             return true;
         }
 
-        public async Task<PagedResult<ProductDto>> GetAdminProductsAsync(GetProductsRequest request)
+        public async Task<PagedResult<AdminProductDto>> GetAdminProductsAsync(GetProductsRequest request)
         {
             request.PageNumber = Math.Max(1, request.PageNumber);
             request.PageSize = Math.Clamp(request.PageSize, 1, 100);
@@ -241,10 +247,10 @@ namespace VNC.Application.Services
                 query = query.Where(p => p.IsVisible == request.IsVisible.Value);
             }
 
-            return await ToPagedProductDtoAsync(query.OrderByDescending(p => p.CreatedAt), request.PageNumber, request.PageSize);
+            return await ToPagedAdminProductDtoAsync(query.OrderByDescending(p => p.CreatedAt), request.PageNumber, request.PageSize);
         }
 
-        public async Task<ProductDetailDto?> GetAdminProductByIdAsync(int id)
+        public async Task<AdminProductDetailDto?> GetAdminProductByIdAsync(int id)
         {
             var product = await _context.Products
                 .AsNoTracking()
@@ -253,7 +259,7 @@ namespace VNC.Application.Services
                 .Include(p => p.Reviews)
                 .FirstOrDefaultAsync(p => p.ProductId == id);
 
-            return product == null ? null : MapToProductDetailDto(product);
+            return product == null ? null : MapToAdminProductDetailDto(product);
         }
 
         public static List<string> ParseTags(string? rawTags)
@@ -353,17 +359,66 @@ namespace VNC.Application.Services
             };
         }
 
+        private static async Task<PagedResult<AdminProductDto>> ToPagedAdminProductDtoAsync(IQueryable<Product> query, int pageNumber, int pageSize)
+        {
+            var totalCount = await query.CountAsync();
+
+            var rawItems = await query
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new
+                {
+                    p.ProductId,
+                    p.ProductCode,
+                    p.ProductName,
+                    p.Slug,
+                    p.Price,
+                    p.OriginalPrice,
+                    p.ImportPrice,
+                    p.ThumbnailUrl,
+                    p.Unit,
+                    p.Tags,
+                    p.StockQuantity,
+                    p.RatingAverage,
+                    ReviewCount = p.Reviews.Count,
+                    p.IsVisible,
+                    p.CategoryId,
+                    CategoryName = p.Category != null ? p.Category.CategoryName : "Chưa phân loại"
+                })
+                .ToListAsync();
+
+            var items = rawItems.Select(p => new AdminProductDto
+            {
+                ProductId = p.ProductId,
+                ProductCode = p.ProductCode,
+                ProductName = p.ProductName,
+                Slug = p.Slug,
+                Price = p.Price,
+                OriginalPrice = p.OriginalPrice,
+                ImportPrice = p.ImportPrice,
+                ThumbnailUrl = p.ThumbnailUrl,
+                Unit = p.Unit,
+                Tags = ParseTags(p.Tags),
+                StockQuantity = p.StockQuantity,
+                RatingAverage = p.RatingAverage,
+                ReviewCount = p.ReviewCount,
+                IsVisible = p.IsVisible,
+                CategoryId = p.CategoryId,
+                CategoryName = p.CategoryName
+            }).ToList();
+
+            return new PagedResult<AdminProductDto>
+            {
+                Items = items,
+                TotalCount = totalCount,
+                PageNumber = pageNumber,
+                PageSize = pageSize
+            };
+        }
+
         private static ProductDetailDto MapToProductDetailDto(Product product)
         {
-            var gallery = product.Images
-                .Select(i => i.ImageUrl)
-                .Where(u => !string.IsNullOrWhiteSpace(u))
-                .ToList();
-
-            if (!string.IsNullOrWhiteSpace(product.ThumbnailUrl) && !gallery.Contains(product.ThumbnailUrl))
-            {
-                gallery.Insert(0, product.ThumbnailUrl);
-            }
+            var gallery = GetGalleryImages(product);
 
             return new ProductDetailDto
             {
@@ -386,6 +441,49 @@ namespace VNC.Application.Services
                 CategoryId = product.CategoryId,
                 CategoryName = product.Category?.CategoryName ?? "Chưa phân loại"
             };
+        }
+
+        private static AdminProductDetailDto MapToAdminProductDetailDto(Product product)
+        {
+            var gallery = GetGalleryImages(product);
+
+            return new AdminProductDetailDto
+            {
+                ProductId = product.ProductId,
+                ProductCode = product.ProductCode,
+                ProductName = product.ProductName,
+                Slug = product.Slug,
+                Price = product.Price,
+                OriginalPrice = product.OriginalPrice,
+                ImportPrice = product.ImportPrice,
+                Description = product.Description,
+                NutritionInfo = product.NutritionInfo,
+                ThumbnailUrl = product.ThumbnailUrl,
+                Images = gallery,
+                Unit = product.Unit,
+                Tags = ParseTags(product.Tags),
+                StockQuantity = product.StockQuantity,
+                RatingAverage = product.RatingAverage,
+                ReviewCount = product.Reviews.Count,
+                IsVisible = product.IsVisible,
+                CategoryId = product.CategoryId,
+                CategoryName = product.Category?.CategoryName ?? "Chưa phân loại"
+            };
+        }
+
+        private static List<string> GetGalleryImages(Product product)
+        {
+            var gallery = product.Images
+                .Select(i => i.ImageUrl)
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .ToList();
+
+            if (!string.IsNullOrWhiteSpace(product.ThumbnailUrl) && !gallery.Contains(product.ThumbnailUrl))
+            {
+                gallery.Insert(0, product.ThumbnailUrl);
+            }
+
+            return gallery;
         }
     }
 }

@@ -32,6 +32,9 @@ namespace VNC.Domain.Entities
         [Column(TypeName = "decimal(18,2)")]
         public decimal? OriginalPrice { get; set; }
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal ImportPrice { get; set; } = 0;
+
         public string? Description { get; set; }
 
         [StringLength(500)]

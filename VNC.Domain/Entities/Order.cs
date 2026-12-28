@@ -48,6 +48,9 @@ namespace VNC.Domain.Entities
         [Column(TypeName = "decimal(18,2)")]
         public decimal TotalOriginalAmount { get; set; }
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal TotalImportPrice { get; set; } = 0;
+
         public int? VoucherId { get; set; }
 
         [Column(TypeName = "decimal(18,2)")]

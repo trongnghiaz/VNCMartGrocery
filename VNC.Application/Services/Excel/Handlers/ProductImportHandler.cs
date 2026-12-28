@@ -92,6 +92,13 @@ namespace VNC.Application.Services.Excel.Handlers
                     },
                     new()
                     {
+                        Header = nameof(ProductImportRow.ImportPrice),
+                        Required = false,
+                        Description = "Giá nhập mới nhất (>= 0, nhập số không kèm ký tự tiền tệ). Bỏ trống khi cập nhật sẽ giữ nguyên giá nhập cũ.",
+                        ExampleValue = "140000"
+                    },
+                    new()
+                    {
                         Header = nameof(ProductImportRow.Unit),
                         Required = false,
                         Description = "Đơn vị tính (tối đa 50 ký tự).",
@@ -215,6 +222,7 @@ namespace VNC.Application.Services.Excel.Handlers
 
             var price = row.GetDecimal(nameof(ProductImportRow.Price), errors, required: true, displayName: "Giá bán");
             var originalPrice = row.GetNullableDecimal(nameof(ProductImportRow.OriginalPrice), errors, displayName: "Giá gốc");
+            var importPrice = row.GetNullableDecimal(nameof(ProductImportRow.ImportPrice), errors, displayName: "Giá nhập");
             var stockQuantity = row.GetInt(nameof(ProductImportRow.StockQuantity), errors, required: false, defaultValue: 0, displayName: "Tồn kho");
             var isVisible = row.GetBool(nameof(ProductImportRow.IsVisible), errors, defaultValue: true, displayName: "Hiển thị");
 
@@ -241,6 +249,7 @@ namespace VNC.Application.Services.Excel.Handlers
                 CategoryName = categoryName,
                 Price = price,
                 OriginalPrice = originalPrice,
+                ImportPrice = importPrice,
                 Description = row.GetString(nameof(ProductImportRow.Description)),
                 ThumbnailUrl = thumbnailUrl,
                 Unit = unit,
@@ -335,6 +344,17 @@ namespace VNC.Application.Services.Excel.Handlers
                 }
             }
 
+            if (item.ImportPrice.HasValue && item.ImportPrice.Value < 0)
+            {
+                errors.Add(new ExcelRowError
+                {
+                    RowNumber = rowNumber,
+                    ColumnName = nameof(ProductImportRow.ImportPrice),
+                    Message = "Giá nhập phải lớn hơn hoặc bằng 0.",
+                    RawValue = item.ImportPrice.Value.ToString(CultureInfo.InvariantCulture)
+                });
+            }
+
             if (item.StockQuantity < 0)
             {
                 errors.Add(new ExcelRowError
@@ -361,6 +381,10 @@ namespace VNC.Application.Services.Excel.Handlers
                 existing.CategoryId = item.CategoryId!.Value;
                 existing.Price = item.Price;
                 existing.OriginalPrice = item.OriginalPrice;
+                if (item.ImportPrice.HasValue)
+                {
+                    existing.ImportPrice = item.ImportPrice.Value;
+                }
                 existing.Description = item.Description;
                 existing.ThumbnailUrl = item.ThumbnailUrl;
                 existing.Unit = item.Unit;
@@ -380,6 +404,7 @@ namespace VNC.Application.Services.Excel.Handlers
                 CategoryId = item.CategoryId!.Value,
                 Price = item.Price,
                 OriginalPrice = item.OriginalPrice,
+                ImportPrice = item.ImportPrice ?? 0m,
                 Description = item.Description,
                 ThumbnailUrl = item.ThumbnailUrl,
                 Unit = item.Unit,

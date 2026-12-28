@@ -329,6 +329,9 @@ namespace VNC.Infrastructure.Migrations
                     b.Property<decimal>("ShippingFee")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal>("TotalImportPrice")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("TotalOriginalAmount")
                         .HasColumnType("decimal(18,2)");
 
@@ -356,6 +359,9 @@ namespace VNC.Infrastructure.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("OrderItemId"));
 
                     b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("ImportPrice")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<int>("OrderId")
@@ -421,6 +427,9 @@ namespace VNC.Infrastructure.Migrations
 
                     b.Property<string>("Description")
                         .HasColumnType("text");
+
+                    b.Property<decimal>("ImportPrice")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<bool>("IsVisible")
                         .HasColumnType("boolean");

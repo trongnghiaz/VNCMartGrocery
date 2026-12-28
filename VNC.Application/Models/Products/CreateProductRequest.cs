@@ -25,6 +25,9 @@ namespace VNC.Application.Models.Products
         [Range(0, double.MaxValue)]
         public decimal? OriginalPrice { get; set; }
 
+        [Range(0, double.MaxValue, ErrorMessage = "Giá nhập phải lớn hơn hoặc bằng 0.")]
+        public decimal? ImportPrice { get; set; }
+
         public string? Description { get; set; }
 
         [StringLength(500)]

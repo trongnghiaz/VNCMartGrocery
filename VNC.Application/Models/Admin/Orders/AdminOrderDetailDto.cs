@@ -23,6 +23,8 @@
 
         public decimal Price { get; set; }
 
+        public decimal ImportPrice { get; set; }
+
         public int Quantity { get; set; }
 
         public decimal Amount { get; set; }

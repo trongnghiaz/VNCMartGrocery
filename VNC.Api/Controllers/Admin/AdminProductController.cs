@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using VNC.Application.Interfaces;
 using VNC.Application.Interfaces.Excel;
 using VNC.Application.Models;
+using VNC.Application.Models.Admin.Products;
 using VNC.Application.Models.Excel;
 using VNC.Application.Models.Products;
 
@@ -34,7 +35,7 @@ namespace VNC.Api.Controllers.Admin
         public async Task<IActionResult> GetProducts([FromQuery] GetProductsRequest request)
         {
             var result = await _productService.GetAdminProductsAsync(request);
-            return Ok(ApiResponse<PagedResult<ProductDto>>.Success(result));
+            return Ok(ApiResponse<PagedResult<AdminProductDto>>.Success(result));
         }
 
         [HttpGet("{id}")]
@@ -44,17 +45,17 @@ namespace VNC.Api.Controllers.Admin
 
             if (result == null)
             {
-                return NotFound(ApiResponse<ProductDetailDto>.Failure("Không tìm thấy sản phẩm."));
+                return NotFound(ApiResponse<AdminProductDetailDto>.Failure("Không tìm thấy sản phẩm."));
             }
 
-            return Ok(ApiResponse<ProductDetailDto>.Success(result));
+            return Ok(ApiResponse<AdminProductDetailDto>.Success(result));
         }
 
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] CreateProductRequest request)
         {
             var result = await _productService.CreateProductAsync(request);
-            return CreatedAtAction(nameof(GetById), new { id = result.ProductId }, ApiResponse<ProductDetailDto>.Success(result, 201));
+            return CreatedAtAction(nameof(GetById), new { id = result.ProductId }, ApiResponse<AdminProductDetailDto>.Success(result, 201));
         }
 
         [HttpGet("import-template")]

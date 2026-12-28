@@ -9,6 +9,7 @@ namespace VNC.Application.Models.Products
         public string? CategoryName { get; set; }
         public decimal Price { get; set; }
         public decimal? OriginalPrice { get; set; }
+        public decimal? ImportPrice { get; set; }
         public string? Description { get; set; }
         public string? ThumbnailUrl { get; set; }
         public string? Unit { get; set; }

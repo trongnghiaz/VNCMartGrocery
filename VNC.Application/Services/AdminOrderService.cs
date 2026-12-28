@@ -39,6 +39,7 @@ namespace VNC.Application.Services
                     PaymentMethod = o.PaymentMethod.Name,
                     PaymentStatus = o.PaymentStatus.Name,
                     TotalOriginalAmount = o.TotalOriginalAmount,
+                    TotalImportPrice = o.TotalImportPrice,
                     DiscountAmount = o.DiscountAmount,
                     ShippingFee = o.ShippingFee,
                     TotalPayAmount = o.TotalPayAmount
@@ -114,7 +115,7 @@ namespace VNC.Application.Services
                 .ToListAsync();
 
             var sb = new StringBuilder();
-            sb.AppendLine("Mã đơn hàng,Ngày đặt,Khách hàng,Email,Người nhận,SĐT nhận,Địa chỉ giao hàng,Trạng thái đơn,Phương thức thanh toán,Trạng thái thanh toán,Tổng tiền hàng,Giảm giá,Phí vận chuyển,Thành tiền");
+            sb.AppendLine("Mã đơn hàng,Ngày đặt,Khách hàng,Email,Người nhận,SĐT nhận,Địa chỉ giao hàng,Trạng thái đơn,Phương thức thanh toán,Trạng thái thanh toán,Tổng tiền hàng,Giảm giá,Phí vận chuyển,Thành tiền,Tổng giá nhập");
 
             foreach (var o in orders)
             {
@@ -132,7 +133,8 @@ namespace VNC.Application.Services
                     o.TotalOriginalAmount.ToString("0.##", CultureInfo.InvariantCulture),
                     o.DiscountAmount.ToString("0.##", CultureInfo.InvariantCulture),
                     o.ShippingFee.ToString("0.##", CultureInfo.InvariantCulture),
-                    o.TotalPayAmount.ToString("0.##", CultureInfo.InvariantCulture)));
+                    o.TotalPayAmount.ToString("0.##", CultureInfo.InvariantCulture),
+                    o.TotalImportPrice.ToString("0.##", CultureInfo.InvariantCulture)));
             }
 
             return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
@@ -162,6 +164,7 @@ namespace VNC.Application.Services
                 PaymentMethod = order.PaymentMethod.Name,
                 PaymentStatus = order.PaymentStatus.Name,
                 TotalOriginalAmount = order.TotalOriginalAmount,
+                TotalImportPrice = order.TotalImportPrice,
                 DiscountAmount = order.DiscountAmount,
                 ShippingFee = order.ShippingFee,
                 TotalPayAmount = order.TotalPayAmount,
@@ -175,10 +178,173 @@ namespace VNC.Application.Services
                     ProductId = oi.ProductId,
                     ProductName = oi.ProductName,
                     Price = oi.Price,
+                    ImportPrice = oi.ImportPrice,
                     Quantity = oi.Quantity,
                     Amount = oi.Amount
                 }).ToList()
             };
+        }
+
+        public async Task<AdminOrderDetailDto?> UpdateOrderAsync(int orderId, UpdateAdminOrderRequest request)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync();
+
+                try
+                {
+                    var order = await _context.Orders
+                        .Include(o => o.OrderItems)
+                        .FirstOrDefaultAsync(o => o.OrderId == orderId);
+
+                    if (order == null)
+                    {
+                        return null;
+                    }
+
+                    if (order.OrderStatus != OrderStatusEnum.Pending && order.OrderStatus != OrderStatusEnum.Processing)
+                    {
+                        throw new InvalidOperationException($"Không thể chỉnh sửa đơn hàng ở trạng thái '{order.OrderStatus.Name}'.");
+                    }
+
+                    order.ReceiverName = request.ReceiverName.Trim();
+                    order.ReceiverPhone = request.ReceiverPhone.Trim();
+                    order.ShippingAddress = request.ShippingAddress.Trim();
+                    order.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+
+                    if (request.DiscountAmount.HasValue)
+                    {
+                        order.DiscountAmount = request.DiscountAmount.Value;
+                    }
+
+                    if (request.ShippingFee.HasValue)
+                    {
+                        order.ShippingFee = request.ShippingFee.Value;
+                    }
+
+                    if (request.Items != null)
+                    {
+                        if (request.Items.Count == 0)
+                        {
+                            throw new ArgumentException("Đơn hàng phải có ít nhất một sản phẩm.");
+                        }
+
+                        var requestedItems = request.Items
+                            .GroupBy(i => i.ProductId)
+                            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+
+                        var existingItemsByProduct = order.OrderItems
+                            .ToDictionary(oi => oi.ProductId);
+
+                        var affectedProductIds = existingItemsByProduct.Keys
+                            .Union(requestedItems.Keys)
+                            .ToList();
+
+                        var products = await _context.Products
+                            .Where(p => affectedProductIds.Contains(p.ProductId))
+                            .ToDictionaryAsync(p => p.ProductId);
+
+                        // Xóa các mặt hàng không còn trong đơn và hoàn lại tồn kho
+                        var removedItems = order.OrderItems
+                            .Where(oi => !requestedItems.ContainsKey(oi.ProductId))
+                            .ToList();
+
+                        foreach (var removed in removedItems)
+                        {
+                            if (products.TryGetValue(removed.ProductId, out var removedProduct))
+                            {
+                                removedProduct.StockQuantity += removed.Quantity;
+                            }
+
+                            order.OrderItems.Remove(removed);
+                            _context.OrderItems.Remove(removed);
+                        }
+
+                        // Cập nhật số lượng các mặt hàng đã có (giữ nguyên Price & ImportPrice tại thời điểm tạo đơn)
+                        // và thêm mới mặt hàng phát sinh (lấy Price & ImportPrice hiện tại của Product)
+                        foreach (var (productId, newQuantity) in requestedItems)
+                        {
+                            if (existingItemsByProduct.TryGetValue(productId, out var existingItem))
+                            {
+                                var delta = newQuantity - existingItem.Quantity;
+                                if (delta > 0)
+                                {
+                                    if (!products.TryGetValue(productId, out var product))
+                                    {
+                                        throw new ArgumentException($"Sản phẩm với ID {productId} không tồn tại.");
+                                    }
+
+                                    if (product.StockQuantity < delta)
+                                    {
+                                        throw new InvalidOperationException($"Sản phẩm {product.ProductName} không đủ tồn kho.");
+                                    }
+
+                                    product.StockQuantity -= delta;
+                                }
+                                else if (delta < 0 && products.TryGetValue(productId, out var product))
+                                {
+                                    product.StockQuantity += -delta;
+                                }
+
+                                existingItem.Quantity = newQuantity;
+                                existingItem.Amount = existingItem.Price * newQuantity;
+                            }
+                            else
+                            {
+                                if (!products.TryGetValue(productId, out var product))
+                                {
+                                    throw new ArgumentException($"Sản phẩm với ID {productId} không tồn tại.");
+                                }
+
+                                if (!product.IsVisible)
+                                {
+                                    throw new InvalidOperationException($"Sản phẩm {product.ProductName} hiện không còn được bán.");
+                                }
+
+                                if (product.StockQuantity < newQuantity)
+                                {
+                                    throw new InvalidOperationException($"Sản phẩm {product.ProductName} không đủ tồn kho.");
+                                }
+
+                                product.StockQuantity -= newQuantity;
+
+                                order.OrderItems.Add(new OrderItem
+                                {
+                                    OrderId = order.OrderId,
+                                    ProductId = product.ProductId,
+                                    ProductName = product.ProductName,
+                                    Price = product.Price,
+                                    ImportPrice = product.ImportPrice,
+                                    Quantity = newQuantity,
+                                    Amount = product.Price * newQuantity
+                                });
+                            }
+                        }
+
+                        order.TotalOriginalAmount = order.OrderItems.Sum(oi => oi.Amount);
+                        order.TotalImportPrice = order.OrderItems.Sum(oi => oi.ImportPrice * oi.Quantity);
+                    }
+
+                    order.TotalPayAmount = Math.Max(0m, order.TotalOriginalAmount - order.DiscountAmount + order.ShippingFee);
+
+                    await _context.SaveChangesAsync();
+                    await transaction.CommitAsync();
+
+                    return await GetOrderByIdAsync(orderId);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    await transaction.RollbackAsync();
+                    throw new InvalidOperationException("Tồn kho vừa thay đổi, vui lòng thử lại.");
+                }
+                catch
+                {
+                    await transaction.RollbackAsync();
+                    throw;
+                }
+            });
         }
 
         public async Task<bool> UpdateOrderStatusAsync(int orderId, short orderStatusValue)

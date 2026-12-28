@@ -85,6 +85,7 @@ namespace VNC.Application.Services
                     string orderCode = await GenerateOrderCodeInternalAsync("VNC", "CS1");
 
                     decimal totalOriginalAmount = 0;
+                    decimal totalImportPrice = 0;
                     var orderItems = new List<OrderItem>();
 
                     //foreach (var item in dto.Items)
@@ -140,13 +141,16 @@ namespace VNC.Application.Services
                         product.StockQuantity -= item.Quantity;
 
                         var amount = product.Price * item.Quantity;
+                        var importPrice = product.ImportPrice;
                         totalOriginalAmount += amount;
+                        totalImportPrice += importPrice * item.Quantity;
 
                         orderItems.Add(new OrderItem
                         {
                             ProductId = product.ProductId,
                             ProductName = product.ProductName,
                             Price = product.Price,
+                            ImportPrice = importPrice,
                             Quantity = item.Quantity,
                             Amount = amount
                         });
@@ -163,6 +167,7 @@ namespace VNC.Application.Services
                         ReceiverPhone = dto.ReceiverPhone,
                         ShippingAddress = dto.ShippingAddress,
                         TotalOriginalAmount = totalOriginalAmount,
+                        TotalImportPrice = totalImportPrice,
                         TotalPayAmount = totalOriginalAmount,
                         Note = dto.Note,
                         OrderItems = orderItems
